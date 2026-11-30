@@ -1,0 +1,72 @@
+// Real deployed STRIDE smoke test. Optional authenticated test only with
+// dedicated, empty test accounts supplied as GitHub Actions secrets.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const URL='https://mikevotterlo.github.io/Stride/';
+const loginStatus='Gesynchroniseerd';
+async function waitReady(page){
+  await page.goto(URL,{waitUntil:'domcontentloaded',timeout:30000});
+  await page.locator('[data-account-open]').waitFor({state:'visible',timeout:30000});
+  await page.waitForFunction(()=>!document.querySelector('[data-account-open]').disabled,{timeout:30000});
+  await page.waitForFunction(()=>document.querySelector('[data-account-status]').textContent.includes('Gegevens blijven op dit apparaat'),{timeout:30000});
+}
+async function signIn(page,email,password){
+  await page.locator('[data-account-open]').click();
+  await page.locator('#strideEmail').fill(email);
+  await page.locator('#stridePassword').fill(password);
+  await page.locator('[data-auth-submit]').click();
+  await page.locator('#accountDialog').waitFor({state:'hidden',timeout:30000});
+  await page.waitForFunction(()=>document.querySelector('[data-account-status]').textContent.includes('Gesynchroniseerd'),{timeout:30000});
+}
+async function localData(page){
+  return page.evaluate(()=>{
+    const keys=Object.keys(localStorage).filter(k=>/^stride-online-v1-account-[a-f0-9-]{36}$/i.test(k));
+    if(keys.length!==1)throw Error('Expected exactly one account cache');
+    const d=JSON.parse(localStorage.getItem(keys[0]));
+    return {trainings:d.trainings.map(t=>({name:t.name,id:t.id})),weights:d.weights.length,paces:d.paces.rows.length};
+  });
+}
+async function plan(page){await page.locator('[data-tab=plan]').click()}
+(async()=>{
+  const browser=await chromium.launch();
+  try{
+    const c1=await browser.newContext({serviceWorkers:'block'}),a=await c1.newPage();
+    await waitReady(a);
+    assert.match(await a.title(),/STRIDE 4\.1/i);
+    await a.locator('[data-account-open]').click();
+    await a.locator('[data-auth-mode=register]').click();
+    assert.equal(await a.locator('[data-auth-submit]').textContent(),'Registreren');
+    await a.locator('[data-auth-close]').click();
+    console.log('PASS: deployed 4.1 website and real Supabase SDK initialized.');
+    const {STRIDE_TEST_EMAIL_A:e1,STRIDE_TEST_PASSWORD_A:p1,STRIDE_TEST_EMAIL_B:e2,STRIDE_TEST_PASSWORD_B:p2}=process.env;
+    if(!e1||!p1||!e2||!p2){console.log('SKIP: authenticated live test; dedicated account secrets missing.');return}
+    assert.notEqual(e1,e2,'Test accounts must be different');
+    const c2=await browser.newContext({serviceWorkers:'block'}),c3=await browser.newContext({serviceWorkers:'block'});
+    const b=await c2.newPage(),other=await c3.newPage();
+    await Promise.all([waitReady(b),waitReady(other)]);
+    await Promise.all([signIn(a,e1,p1),signIn(b,e1,p1),signIn(other,e2,p2)]);
+    const [dataA,dataB]=await Promise.all([localData(a),localData(other)]);
+    assert.equal(dataA.trainings.length+dataA.weights+dataA.paces,0,'Account A must be dedicated and empty');
+    assert.equal(dataB.trainings.length+dataB.weights+dataB.paces,0,'Account B must be dedicated and empty');
+    const name='STRIDE automated check '+Date.now();
+    let created=false;
+    try{
+      await a.locator('#newTop').click();
+      await a.locator('#tname').fill(name);
+      await a.locator('#trainingForm button[type=submit]').click();
+      created=true;
+      await a.waitForFunction(()=>document.querySelector('[data-account-status]').textContent.includes('Gesynchroniseerd'),{timeout:30000});
+      await b.locator('[data-account-sync]').click();
+      await b.waitForFunction(n=>Object.keys(localStorage).some(k=>/^stride-online-v1-account-[a-f0-9-]{36}$/i.test(k)&&JSON.parse(localStorage.getItem(k)).trainings.some(t=>t.name===n)),name,{timeout:30000});
+      await other.locator('[data-account-sync]').click();
+      assert.equal((await localData(other)).trainings.length,0);
+      console.log('PASS: actual account login, cloud upload/download, isolated test account.');
+    }finally{
+      if(created){
+        await plan(a);
+        const t=(await localData(a)).trainings.find(x=>x.name===name);
+        if(t){a.once('dialog',d=>d.accept());await a.locator('[data-edit="'+t.id+'"]').first().click();await a.locator('#trainingDialog [data-delete]').click();await a.waitForFunction(()=>document.querySelector('[data-account-status]').textContent.includes('Gesynchroniseerd'),{timeout:30000});}
+      }
+    }
+  }finally{await browser.close()}
+})().catch(err=>{console.error('Live check failed:',err.name,err.message?.split('\n')[0]);process.exitCode=1});
