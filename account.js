@@ -1,8 +1,9 @@
 /* STRIDE account and revision-aware synchronization. No privileged API keys. */
 window.createStrideAccount=function(A){
   const guestKey='stride-online-v1', redirect='https://mikevotterlo.github.io/Stride/';
+  const authUrl='https://troeznmuccuxvvnnhhtw.supabase.co', publicKey='sb_publishable_sSfTdY1kiidXgnT_bn6hUA_fgX63nfd';
   const box=document.getElementById('accountBar'), dialog=document.getElementById('accountDialog');
-  let client=null,clientPromise=null,user=null,rev=0,base=null,known=false,remote=null,busy=false,loading=true,epoch=0,timer=null,mode='login',recovery=false,activation=null;
+  let client=null,clientPromise=null,user=null,rev=0,base=null,known=false,remote=null,busy=false,loading=true,epoch=0,timer=null,mode='login',recovery=false,activation=null,oauthBusy=false;
   const empty=()=>({paces:{cols:[],rows:[]},trainings:[],weights:[],notified:[],device:A.uid()});
   const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
   const key=()=>user?guestKey+'-account-'+user.id:guestKey;
@@ -96,6 +97,7 @@ window.createStrideAccount=function(A){
     email.required=m!=='password'&&!signed;pass.required=m!=='reset'&&!signed;pass.minLength=m==='login'?1:8;pass.autocomplete=m==='login'?'current-password':'new-password';pass.value='';
     dialog.querySelector('[data-auth-submit]').textContent=m==='register'?'Registreren':m==='reset'?'Stuur herstelmail':m==='password'?'Wachtwoord opslaan':'Inloggen';
     dialog.querySelector('[data-auth-switches]').hidden=m==='password';
+    const social=dialog.querySelector('[data-auth-social]');if(social)social.hidden=signed||!['login','register'].includes(m);
     dialog.querySelector('[data-auth-member-email]').textContent=user?.email||'';
     dialog.querySelector('[data-conflict]').hidden=!remote;
     message(remote?'Er is een nieuwere versie op een ander apparaat. Exporteer je lokale gegevens vóór je een versie kiest.':'');
@@ -112,14 +114,37 @@ window.createStrideAccount=function(A){
     if(client)return client;
     if(clientPromise)return clientPromise;
     clientPromise=(async()=>{const lib=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm');
-    client=lib.createClient('https://troeznmuccuxvvnnhhtw.supabase.co','sb_publishable_sSfTdY1kiidXgnT_bn6hUA_fgX63nfd',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'stride-supabase-auth-v1'}});
+    client=lib.createClient(authUrl,publicKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'stride-supabase-auth-v1'}});
     client.auth.onAuthStateChange((event,session)=>{setTimeout(async()=>{if(event==='PASSWORD_RECOVERY'){recovery=true;await activate(session);if(recovery&&user)show('password')}else if(event==='SIGNED_OUT'||event==='SIGNED_IN'||event==='INITIAL_SESSION'){await activate(session)}},0)});
     return client;})();try{return await clientPromise}finally{clientPromise=null}
+  }
+  async function socialSignIn(provider){
+    if(!['google','apple'].includes(provider)||user||oauthBusy||!['login','register'].includes(mode))return;
+    const name=provider==='google'?'Google':'Apple',buttons=[...dialog.querySelectorAll('[data-auth-provider]')],submit=dialog.querySelector('[data-auth-submit]');
+    if(submit.disabled)return;
+    oauthBusy=true;buttons.forEach(b=>b.disabled=true);submit.disabled=true;message(name+' openen…');
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+    try{
+      const c=await loadClient();
+      const response=await fetch(authUrl+'/auth/v1/settings',{headers:{apikey:publicKey},signal:controller.signal,cache:'no-store'});
+      if(!response.ok)throw Error('auth unavailable');
+      const settings=await response.json();
+      if(!dialog.open||user||!['login','register'].includes(mode))return;
+      if(settings.external?.[provider]!==true){message('Inloggen met '+name+' is nog niet geactiveerd. Gebruik voorlopig je e-mailadres en wachtwoord.');return}
+      const {data,error}=await c.auth.signInWithOAuth({provider,options:{redirectTo:redirect,skipBrowserRedirect:true}});
+      if(error)throw error;
+      const target=new URL(data?.url||'');
+      if(target.origin!==new URL(authUrl).origin||target.pathname!=='/auth/v1/authorize')throw Error('unexpected OAuth destination');
+      if(!dialog.open||user||!['login','register'].includes(mode))return;
+      location.assign(target.href);
+    }catch{message('Inloggen met '+name+' lukt op dit moment niet. Probeer opnieuw of gebruik je e-mailadres en wachtwoord.');}
+    finally{clearTimeout(timeout);oauthBusy=false;buttons.forEach(b=>b.disabled=false);submit.disabled=false;}
   }
   box.addEventListener('click',e=>{if(e.target.closest('[data-account-open]'))show(recovery?'password':'login');if(e.target.closest('[data-account-sync]')){if(remote)show();else void sync(true)}});
   dialog.addEventListener('click',async e=>{
     const b=e.target.closest('button');if(!b)return;
     if(b.hasAttribute('data-auth-close')){dialog.close();return}
+    if(b.dataset.authProvider){await socialSignIn(b.dataset.authProvider);return}
     if(b.dataset.authMode){show(b.dataset.authMode);return}
     if(b.hasAttribute('data-auth-export')){exportLocal();return}
     if(b.hasAttribute('data-use-cloud')){await resolve(true);return}
@@ -132,7 +157,7 @@ window.createStrideAccount=function(A){
     }
   });
   dialog.querySelector('[data-auth-form]').addEventListener('submit',async e=>{
-    e.preventDefault();e.stopPropagation();const form=e.currentTarget,button=form.querySelector('[data-auth-submit]');if(button.disabled)return;button.disabled=true;message('Even bezig…');
+    e.preventDefault();e.stopPropagation();const form=e.currentTarget,button=form.querySelector('[data-auth-submit]');if(button.disabled||oauthBusy)return;button.disabled=true;message('Even bezig…');
     try{
       const action=mode,email=form.elements.email.value.trim(),password=form.elements.password.value,c=await loadClient();let result;
       if(action==='register'){result=await c.auth.signUp({email,password,options:{emailRedirectTo:redirect}});if(result.error)throw result.error;if(!result.data.session){message('Controleer je inbox en bevestig je e-mailadres. Daarna kun je inloggen.');return}}
