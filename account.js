@@ -14,16 +14,16 @@ window.createStrideAccount=function(A){
   function ui(msg){box.querySelector('[data-account-label]').textContent=user?user.email||'Mijn account':'Gastmodus';box.querySelector('[data-account-open]').textContent=user?'Mijn account':'Inloggen / registreren';box.querySelector('[data-account-sync]').hidden=!user;status(msg||(!user?'Gegevens blijven op dit apparaat.':dirty()?'Nog niet gesynchroniseerd.':'Gesynchroniseerd')); }
   function block(v){loading=v;document.querySelector('main').inert=v;document.getElementById('newTop').disabled=v;box.querySelector('[data-account-open]').disabled=v;box.querySelector('[data-account-sync]').disabled=v}
   function saveLocal(){try{localStorage.setItem(key(),JSON.stringify(A.get()));meta()}catch{status('Lokale opslag vol of niet beschikbaar. Exporteer een back-up.');}}
-  function use(d){const current=A.get();const safe=A.valid(d)?d:empty();A.switch({...safe,weights:safe.weights||[],notified:[],device:current.device||A.uid()},key());saveLocal();}
+  function use(d){const current=A.get();const safe=A.valid(d)?d:empty();A.switch({...safe,weights:safe.weights||[],notified:safe.notified||[],device:current.device||A.uid()},key());saveLocal();}
   function adopt(row){if(!A.valid(row.snapshot))throw Error('Cloudgegevens zijn ongeldig; lokale gegevens blijven behouden.');rev=Number(row.revision);known=true;base=JSON.stringify(snapshot(row.snapshot));remote=null;use(row.snapshot);meta();}
   function dataExists(d){return A.valid(d)&&(d.trainings.length||d.paces.rows.length||(d.weights||[]).length)}
   async function fetchRow(id){const {data,error}=await client.from('stride_user_data').select('snapshot,revision').eq('user_id',id).maybeSingle();if(error)throw error;return data;}
   function conflict(row){remote=row;status('Synchronisatieconflict — open Mijn account om een versie te kiezen.');}
   async function activate(session){
     const next=session?.user||null;
-    if(next?.id===user?.id&&!loading){return}
+    if(next?.id===user?.id&&(!loading||user)){return}
     const generation=++epoch;clearTimeout(timer);busy=false;remote=null;known=false;base=null;rev=0;block(true);
-    if(!next){user=null;use(read(guestKey)||empty());block(false);ui();return}
+    if(!next){const wasUser=!!user;user=null;if(wasUser)use(read(guestKey)||empty());else saveLocal();block(false);ui();return}
     user=next;const k=key(),cached=read(k),m=read(k+'-cloud-meta');
     if(A.valid(cached)){rev=Number.isSafeInteger(m?.rev)&&m.rev>=0?m.rev:0;base=typeof m?.base==='string'?m.base:null;known=m?.known===true;use(cached)}
     else use(empty());
@@ -65,7 +65,7 @@ window.createStrideAccount=function(A){
         const row=await fetchRow(id);if(generation!==epoch)return;
         if(row&&Number(row.revision)!==rev){
           if(dirty()){conflict(row);return}
-          if(A.safeRefresh())adopt(row);else{status('Nieuwere cloudversie beschikbaar. Sluit je invoervelden en synchroniseer.');return}
+          if(A.safeRefresh()||(force&&A.canRefreshManually()&&confirm('Een nieuwere cloudversie ophalen? Niet-opgeslagen invoervelden worden gewist.')))adopt(row);else{status('Nieuwere cloudversie beschikbaar. Sluit je invoervelden en synchroniseer.');return}
         }
         status('Gesynchroniseerd ✓');
       }
@@ -138,7 +138,7 @@ window.createStrideAccount=function(A){
     try{const c=await loadClient();const {data,error}=await c.auth.getSession();if(error)throw error;await activate(data.session)}
     catch{block(false);ui('Accountservice niet bereikbaar. Gastmodus beschikbaar.')}
     setInterval(()=>{if(document.visibilityState==='visible')void sync()},20000);
-    window.addEventListener('online',()=>void sync(true));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void sync(true)});
+    window.addEventListener('online',()=>void sync());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void sync()});
   }
   return {start,changed,isLoading:()=>loading};
 };
