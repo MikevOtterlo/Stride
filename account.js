@@ -2,6 +2,11 @@
 window.createStrideAccount=function(A){
   const guestKey='stride-online-v1', redirect='https://mikevotterlo.github.io/Stride/';
   const authUrl='https://troeznmuccuxvvnnhhtw.supabase.co', publicKey='sb_publishable_sSfTdY1kiidXgnT_bn6hUA_fgX63nfd';
+  const oauthStorageKey='stride-social-oauth', oauthRedirect=redirect+'?auth=stride-oauth';
+  const callbackUrl=new URL(location.href);
+  const isOAuthCallback=callbackUrl.origin+callbackUrl.pathname===redirect &&
+    callbackUrl.searchParams.get('auth')==='stride-oauth';
+  let createClient, oauthClient;
   const box=document.getElementById('accountBar'), dialog=document.getElementById('accountDialog');
   let client=null,clientPromise=null,user=null,rev=0,base=null,known=false,remote=null,busy=false,loading=true,epoch=0,timer=null,mode='login',recovery=false,activation=null,oauthBusy=false;
   const empty=()=>({paces:{cols:[],rows:[]},trainings:[],weights:[],notified:[],device:A.uid()});
@@ -114,9 +119,39 @@ window.createStrideAccount=function(A){
     if(client)return client;
     if(clientPromise)return clientPromise;
     clientPromise=(async()=>{const lib=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm');
-    client=lib.createClient(authUrl,publicKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'stride-supabase-auth-v1'}});
+    createClient=lib.createClient;
+    client=createClient(authUrl,publicKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:!isOAuthCallback,storageKey:'stride-supabase-auth-v1'}});
     client.auth.onAuthStateChange((event,session)=>{setTimeout(async()=>{if(event==='PASSWORD_RECOVERY'){recovery=true;await activate(session);if(recovery&&user)show('password')}else if(event==='SIGNED_OUT'||event==='SIGNED_IN'||event==='INITIAL_SESSION'){await activate(session)}},0)});
     return client;})();try{return await clientPromise}finally{clientPromise=null}
+  }
+  // Keep the PKCE verifier in the initiating tab, independently of e-mail links.
+  function socialClient(){
+    if(!oauthClient)oauthClient=createClient(authUrl,publicKey,{auth:{
+      flowType:'pkce',storage:sessionStorage,storageKey:oauthStorageKey,
+      persistSession:true,autoRefreshToken:false,detectSessionInUrl:false
+    }});
+    return oauthClient;
+  }
+  async function finishSocialSignIn(c,session){
+    const params=callbackUrl.searchParams;
+    history.replaceState(history.state,'',redirect);
+    try{
+      if(session)return session;
+      if(params.has('error')||params.has('error_code')||
+        new URLSearchParams(callbackUrl.hash.slice(1)).has('error'))throw Error('OAuth rejected');
+      const code=params.get('code');
+      if(!code||!sessionStorage.getItem(oauthStorageKey+'-pending'))throw Error('No matching OAuth attempt');
+      const exchanged=await socialClient().auth.exchangeCodeForSession(code);
+      if(exchanged.error||!exchanged.data.session)throw Error('OAuth exchange failed');
+      const {access_token,refresh_token}=exchanged.data.session;
+      const result=await c.auth.setSession({access_token,refresh_token});
+      if(result.error||!result.data.session)throw Error('Could not establish session');
+      return result.data.session;
+    }finally{
+      sessionStorage.removeItem(oauthStorageKey+'-pending');
+      sessionStorage.removeItem(oauthStorageKey+'-code-verifier');
+      sessionStorage.removeItem(oauthStorageKey);
+    }
   }
   async function socialSignIn(provider){
     if(!['google','apple'].includes(provider)||user||oauthBusy||!['login','register'].includes(mode))return;
@@ -125,17 +160,18 @@ window.createStrideAccount=function(A){
     oauthBusy=true;buttons.forEach(b=>b.disabled=true);submit.disabled=true;message(name+' openen…');
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
     try{
-      const c=await loadClient();
+      await loadClient();
       const response=await fetch(authUrl+'/auth/v1/settings',{headers:{apikey:publicKey},signal:controller.signal,cache:'no-store'});
       if(!response.ok)throw Error('auth unavailable');
       const settings=await response.json();
       if(!dialog.open||user||!['login','register'].includes(mode))return;
       if(settings.external?.[provider]!==true){message('Inloggen met '+name+' is nog niet geactiveerd. Gebruik voorlopig je e-mailadres en wachtwoord.');return}
-      const {data,error}=await c.auth.signInWithOAuth({provider,options:{redirectTo:redirect,skipBrowserRedirect:true}});
+      const {data,error}=await socialClient().auth.signInWithOAuth({provider,options:{redirectTo:oauthRedirect,skipBrowserRedirect:true}});
       if(error)throw error;
       const target=new URL(data?.url||'');
       if(target.origin!==new URL(authUrl).origin||target.pathname!=='/auth/v1/authorize')throw Error('unexpected OAuth destination');
       if(!dialog.open||user||!['login','register'].includes(mode))return;
+      sessionStorage.setItem(oauthStorageKey+'-pending',provider);
       location.assign(target.href);
     }catch{message('Inloggen met '+name+' lukt op dit moment niet. Probeer opnieuw of gebruik je e-mailadres en wachtwoord.');}
     finally{clearTimeout(timeout);oauthBusy=false;buttons.forEach(b=>b.disabled=false);submit.disabled=false;}
@@ -170,7 +206,20 @@ window.createStrideAccount=function(A){
   });
   async function start(){
     block(true);ui('Accountstatus controleren…');
-    try{const c=await loadClient();const {data,error}=await c.auth.getSession();if(error)throw error;await activate(data.session)}
+    try{
+      const c=await loadClient();
+      const {data,error}=await c.auth.getSession();
+      if(error)throw error;
+      let session=data.session, failed=false;
+      if(isOAuthCallback){
+        try{session=await finishSocialSignIn(c,session)}catch{failed=true}
+      }
+      await activate(session);
+      if(failed&&!user){
+        show();
+        message('Aanmelden is afgebroken of verlopen. Probeer opnieuw of gebruik je e-mailadres en wachtwoord.');
+      }
+    }
     catch{block(false);ui('Accountservice niet bereikbaar. Gastmodus beschikbaar.')}
     setInterval(()=>{if(document.visibilityState==='visible')void sync()},20000);
     window.addEventListener('online',()=>void sync());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void sync()});
