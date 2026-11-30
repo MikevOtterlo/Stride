@@ -24,10 +24,15 @@ async function verifyPublicBackend(){
   // RLS may return [] or a permissions error. Never print data.
   if(rest.ok){const rows=await rest.json();assert.ok(Array.isArray(rows)&&rows.length===0,'Anonymous read exposed private data')}
   else assert.ok([401,403].includes(rest.status),'Unexpected public database status '+rest.status);
+  for(const path of ['stride_coaches','stride_coach_links','stride_coach_schedules']){
+    const result=await fetch(endpoint+'/rest/v1/'+path+'?limit=1',{headers,signal:AbortSignal.timeout(15000)});
+    if(result.ok)assert.deepEqual(await result.json(),[],'Anonymous read exposed team data');
+    else assert.ok([401,403].includes(result.status),'Unexpected team REST status '+result.status);
+  }
   console.log('PASS: live Auth endpoint, public registration settings and anonymous data isolation.');
 }
-async function waitReady(page){
-  await page.goto(URL,{waitUntil:'domcontentloaded',timeout:30000});
+async function waitReady(page,url=URL){
+  await page.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
   await page.locator('[data-account-open]').waitFor({state:'visible',timeout:30000});
   await page.waitForFunction(()=>!document.querySelector('[data-account-open]').disabled,{timeout:30000});
   await page.waitForFunction(()=>document.querySelector('[data-account-status]').textContent.includes('Gegevens blijven op dit apparaat'),{timeout:30000});
@@ -61,7 +66,18 @@ async function plan(page){await page.locator('[data-tab=plan]').click()}
     await a.locator('[data-auth-mode=register]').click();
     assert.equal(await a.locator('[data-auth-submit]').textContent(),'Registreren');
     await a.locator('[data-auth-close]').click();
-    console.log('PASS: deployed STRIDE website and real Supabase SDK initialized.');
+    await a.locator('[data-tab=core]').click();
+    assert.equal(await a.locator('[data-core-exercise]').count(),8);
+    assert.equal(await a.locator('[data-core-time]').textContent(),'00:40');
+    await a.locator('[data-tab=race]').click();
+    assert.equal(await a.locator('.meet-grid').isVisible(),true);
+    const trainer=await c1.newPage();
+    await waitReady(trainer,URL+'?trainer=1');
+    assert.equal(await trainer.title(),'STRIDE Trainer');
+    assert.equal(await trainer.getByRole('heading',{name:'Voor atletiektrainers'}).isVisible(),true);
+    assert.equal(await trainer.locator('[data-tab=core]').isVisible(),false);
+    await trainer.close();
+    console.log('PASS: athlete calendar and core, separate trainer entry, real Supabase SDK.');
     const {STRIDE_TEST_EMAIL_A:e1,STRIDE_TEST_PASSWORD_A:p1,STRIDE_TEST_EMAIL_B:e2,STRIDE_TEST_PASSWORD_B:p2}=process.env;
     if(!e1||!p1||!e2||!p2){console.log('SKIP: authenticated live test; dedicated account secrets missing.');return}
     assert.notEqual(e1,e2,'Test accounts must be different');
