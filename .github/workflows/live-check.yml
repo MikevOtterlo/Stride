@@ -1,0 +1,52 @@
+name: STRIDE live website check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'account.js'
+      - 'index.html'
+      - 'sw.js'
+      - 'scripts/check-live.cjs'
+      - '.github/workflows/live-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stride-live-check
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Confirm deployed version
+        run: |
+          for i in $(seq 1 36); do
+            if curl -fsSL --max-time 10 "https://mikevotterlo.github.io/Stride/?check=$(date +%s)" | grep -q '<title>STRIDE 4.1'; then
+              echo "STRIDE 4.1 deployed"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Expected site version not found"
+          exit 1
+      - name: Check public website and actual auth client
+        run: node scripts/check-live.cjs
+      - name: Check real login and sync with dedicated test accounts
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          STRIDE_TEST_EMAIL_A: ${{ secrets.STRIDE_TEST_EMAIL_A }}
+          STRIDE_TEST_PASSWORD_A: ${{ secrets.STRIDE_TEST_PASSWORD_A }}
+          STRIDE_TEST_EMAIL_B: ${{ secrets.STRIDE_TEST_EMAIL_B }}
+          STRIDE_TEST_PASSWORD_B: ${{ secrets.STRIDE_TEST_PASSWORD_B }}
+        run: node scripts/check-live.cjs
