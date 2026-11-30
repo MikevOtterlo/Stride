@@ -4,6 +4,27 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const URL='https://mikevotterlo.github.io/Stride/';
 const expectedTitle=require('node:fs').readFileSync('index.html','utf8').match(/<title>([^<]+)<\/title>/i)[1];
+async function verifyPublicBackend(){
+  const response=await fetch(new URL('account.js',URL),{cache:'no-store',signal:AbortSignal.timeout(15000)});
+  assert.ok(response.ok,'Live account code could not be loaded');
+  const code=await response.text();
+  const endpoint=code.match(/https:\/\/[a-z0-9]+\.supabase\.co/)?.[0];
+  const key=code.match(/sb_publishable_[a-zA-Z0-9_-]+/)?.[0];
+  assert.equal(endpoint,'https://troeznmuccuxvvnnhhtw.supabase.co');
+  assert.ok(key,'Public Supabase key missing');
+  const headers={apikey:key};
+  const settings=await fetch(endpoint+'/auth/v1/settings',{headers,signal:AbortSignal.timeout(15000)});
+  assert.ok(settings.ok,'Supabase Auth settings unavailable: HTTP '+settings.status);
+  const auth=await settings.json();
+  assert.equal(auth.external?.email,true,'Email authentication is disabled');
+  assert.notEqual(auth.disable_signup,true,'Signup disabled in hosted project');
+  assert.notEqual(auth.mailer_autoconfirm,true,'Email confirmation unexpectedly disabled');
+  const rest=await fetch(endpoint+'/rest/v1/stride_user_data?select=user_id&limit=1',{headers,signal:AbortSignal.timeout(15000)});
+  // RLS may return [] or a permissions error. Never print data.
+  if(rest.ok){const rows=await rest.json();assert.ok(Array.isArray(rows)&&rows.length===0,'Anonymous read exposed private data')}
+  else assert.ok([401,403].includes(rest.status),'Unexpected public database status '+rest.status);
+  console.log('PASS: live Auth endpoint, public registration settings and anonymous data isolation.');
+}
 async function waitReady(page){
   await page.goto(URL,{waitUntil:'domcontentloaded',timeout:30000});
   await page.locator('[data-account-open]').waitFor({state:'visible',timeout:30000});
@@ -28,6 +49,7 @@ async function localData(page){
 }
 async function plan(page){await page.locator('[data-tab=plan]').click()}
 (async()=>{
+  await verifyPublicBackend();
   const browser=await chromium.launch();
   try{
     const c1=await browser.newContext({serviceWorkers:'block'}),a=await c1.newPage();
