@@ -1,0 +1,144 @@
+/* STRIDE account and revision-aware synchronization. No privileged API keys. */
+window.createStrideAccount=function(A){
+  const guestKey='stride-online-v1', redirect='https://mikevotterlo.github.io/Stride/';
+  const box=document.getElementById('accountBar'), dialog=document.getElementById('accountDialog');
+  let client=null,user=null,rev=0,base=null,known=false,remote=null,busy=false,loading=true,epoch=0,timer=null,mode='login',recovery=false;
+  const empty=()=>({paces:{cols:[],rows:[]},trainings:[],weights:[],notified:[],device:A.uid()});
+  const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
+  const key=()=>user?guestKey+'-account-'+user.id:guestKey;
+  function snapshot(d){return {paces:d.paces,trainings:d.trainings,weights:d.weights||[],importGroup:d.importGroup==='u20'?'u20':'general'}}
+  const json=()=>JSON.stringify(snapshot(A.get()));
+  const dirty=()=>!!user&&json()!==base;
+  const meta=()=>{try{localStorage.setItem(key()+'-cloud-meta',JSON.stringify({rev,base,known}))}catch{}};
+  function status(msg){box.querySelector('[data-account-status]').textContent=msg}
+  function ui(msg){box.querySelector('[data-account-label]').textContent=user?user.email||'Mijn account':'Gastmodus';box.querySelector('[data-account-open]').textContent=user?'Mijn account':'Inloggen / registreren';box.querySelector('[data-account-sync]').hidden=!user;status(msg||(!user?'Gegevens blijven op dit apparaat.':dirty()?'Nog niet gesynchroniseerd.':'Gesynchroniseerd')); }
+  function block(v){loading=v;document.querySelector('main').inert=v;document.getElementById('newTop').disabled=v;box.querySelector('[data-account-open]').disabled=v;box.querySelector('[data-account-sync]').disabled=v}
+  function saveLocal(){try{localStorage.setItem(key(),JSON.stringify(A.get()));meta()}catch{status('Lokale opslag vol of niet beschikbaar. Exporteer een back-up.');}}
+  function use(d){const current=A.get();const safe=A.valid(d)?d:empty();A.switch({...safe,weights:safe.weights||[],notified:[],device:current.device||A.uid()},key());saveLocal();}
+  function adopt(row){if(!A.valid(row.snapshot))throw Error('Cloudgegevens zijn ongeldig; lokale gegevens blijven behouden.');rev=Number(row.revision);known=true;base=JSON.stringify(snapshot(row.snapshot));remote=null;use(row.snapshot);meta();}
+  function dataExists(d){return A.valid(d)&&(d.trainings.length||d.paces.rows.length||(d.weights||[]).length)}
+  async function fetchRow(id){const {data,error}=await client.from('stride_user_data').select('snapshot,revision').eq('user_id',id).maybeSingle();if(error)throw error;return data;}
+  function conflict(row){remote=row;status('Synchronisatieconflict — open Mijn account om een versie te kiezen.');}
+  async function activate(session){
+    const next=session?.user||null;
+    if(next?.id===user?.id&&!loading){return}
+    const generation=++epoch;clearTimeout(timer);busy=false;remote=null;known=false;base=null;rev=0;block(true);
+    if(!next){user=null;use(read(guestKey)||empty());block(false);ui();return}
+    user=next;const k=key(),cached=read(k),m=read(k+'-cloud-meta');
+    if(A.valid(cached)){rev=Number.isSafeInteger(m?.rev)&&m.rev>=0?m.rev:0;base=typeof m?.base==='string'?m.base:null;known=m?.known===true;use(cached)}
+    else use(empty());
+    try{
+      const row=await fetchRow(next.id);if(generation!==epoch)return;
+      if(row){
+        if(!A.valid(row.snapshot))throw Error('Ongeldige cloudgegevens.');
+        if(A.valid(cached)&&json()!==base&&Number(row.revision)!==rev)conflict(row);
+        else if(A.valid(cached)&&json()!==base&&Number(row.revision)===rev){known=true;meta();}
+        else adopt(row);
+      }else if(!A.valid(cached)){
+        const guest=read(guestKey);
+        if(dataExists(guest)&&confirm('Wil je jouw bestaande gegevens op dit apparaat naar dit nieuwe account kopiëren? De gastgegevens blijven ook bewaard.'))use(guest);
+        rev=0;base=null;known=true;meta();
+      }else if(rev!==0){conflict({snapshot:snapshot(empty()),revision:0})}
+      else{known=true;meta()}
+      block(false);ui(remote?'Synchronisatieconflict — open Mijn account.':undefined);
+      if(!remote)void sync(true);
+    }catch(e){if(generation!==epoch)return;block(false);ui(A.valid(cached)?'Offline of cloud niet bereikbaar. Lokale accountkopie actief.':'Cloud niet bereikbaar. Er worden geen bestaande cloudgegevens overschreven.');}
+  }
+  async function sync(force=false){
+    if(!user||loading||busy||remote||!client)return;
+    const generation=epoch,id=user.id;busy=true;
+    try{
+      if(!navigator.onLine){status('Offline — wijzigingen blijven lokaal.');return}
+      if(!known){
+        const row=await fetchRow(id);if(generation!==epoch)return;
+        if(row){if(dirty()&&json()!==JSON.stringify(snapshot(empty()))) {conflict(row);return}adopt(row)}
+        else{known=true;rev=0;meta()}
+      }
+      if(dirty()){
+        const sent=json(),expected=rev;if(!A.valid(JSON.parse(sent)))throw Error('Ongeldige lokale gegevens; exporteer een back-up.');
+        status('Synchroniseren…');
+        const {data,error}=await client.rpc('stride_save_snapshot',{p_snapshot:JSON.parse(sent),p_expected_revision:expected});
+        if(generation!==epoch)return;
+        if(error){if(error.code==='40001'||String(error.message).includes('STRIDE_SYNC_CONFLICT')){const row=await fetchRow(id);if(generation===epoch)conflict(row||{snapshot:snapshot(empty()),revision:0});return}throw error}
+        rev=Number(data);base=sent;known=true;meta();status(dirty()?'Nieuwe wijzigingen wachten op synchronisatie.':'Gesynchroniseerd ✓');
+      }else if(force||A.safeRefresh()){
+        const row=await fetchRow(id);if(generation!==epoch)return;
+        if(row&&Number(row.revision)!==rev){
+          if(dirty()){conflict(row);return}
+          if(A.safeRefresh())adopt(row);else{status('Nieuwere cloudversie beschikbaar. Sluit je invoervelden en synchroniseer.');return}
+        }
+        status('Gesynchroniseerd ✓');
+      }
+    }catch(e){if(generation===epoch)status('Synchronisatie niet gelukt. Gegevens blijven lokaal; probeer opnieuw.')}
+    finally{if(generation===epoch)busy=false}
+  }
+  function changed(){if(!user)return;clearTimeout(timer);meta();if(!remote){status('Wijzigingen lokaal opgeslagen…');timer=setTimeout(()=>sync(),700)}}
+  const msg=()=>dialog.querySelector('[data-auth-message]');
+  function message(t){msg().textContent=t}
+  function show(m='login'){
+    mode=m;
+    const signed=!!user&&!recovery;
+    dialog.querySelector('[data-auth-title]').textContent=signed?'Mijn account':m==='register'?'Account maken':m==='reset'?'Wachtwoord vergeten':m==='password'?'Nieuw wachtwoord':'Inloggen bij STRIDE';
+    dialog.querySelector('[data-auth-form]').hidden=signed;
+    dialog.querySelector('[data-auth-member]').hidden=!signed;
+    dialog.querySelector('[data-auth-email-wrap]').hidden=m==='password';
+    dialog.querySelector('[data-auth-password-wrap]').hidden=m==='reset';
+    const email=dialog.querySelector('[name=email]'),pass=dialog.querySelector('[name=password]');
+    email.required=m!=='password'&&!signed;pass.required=m!=='reset'&&!signed;pass.minLength=m==='login'?1:8;pass.autocomplete=m==='login'?'current-password':'new-password';pass.value='';
+    dialog.querySelector('[data-auth-submit]').textContent=m==='register'?'Registreren':m==='reset'?'Stuur herstelmail':m==='password'?'Wachtwoord opslaan':'Inloggen';
+    dialog.querySelector('[data-auth-switches]').hidden=m==='password';
+    dialog.querySelector('[data-auth-member-email]').textContent=user?.email||'';
+    dialog.querySelector('[data-conflict]').hidden=!remote;
+    message(remote?'Er is een nieuwere versie op een ander apparaat. Exporteer je lokale gegevens vóór je een versie kiest.':'');
+    if(!dialog.open)dialog.showModal();
+  }
+  function exportLocal(){const url=URL.createObjectURL(new Blob([JSON.stringify(A.get(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='stride-account-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+  async function resolve(useRemote){
+    if(!remote||busy)return;
+    const row=remote;if(!confirm(useRemote?'Cloudversie gebruiken? Lokale wijzigingen worden vervangen. Exporteer ze eerst als je ze wilt bewaren.':'Deze apparaatversie opslaan in de cloud en de andere versie vervangen?'))return;
+    if(useRemote){adopt(row);ui();show();return}
+    rev=Number(row.revision);base=JSON.stringify(snapshot(row.snapshot));known=true;remote=null;meta();show();await sync(true);
+  }
+  async function loadClient(){
+    if(client)return client;
+    const lib=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm');
+    client=lib.createClient('https://troeznmuccuxvvnnhhtw.supabase.co','sb_publishable_sSfTdY1kiidXgnT_bn6hUA_fgX63nfd',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'stride-supabase-auth-v1'}});
+    client.auth.onAuthStateChange((event,session)=>{setTimeout(async()=>{if(event==='PASSWORD_RECOVERY'){recovery=true;await activate(session);show('password')}else if(event==='SIGNED_OUT'||event==='SIGNED_IN'||event==='INITIAL_SESSION'){await activate(session)}},0)});
+    return client;
+  }
+  box.addEventListener('click',e=>{if(e.target.closest('[data-account-open]'))show(recovery?'password':'login');if(e.target.closest('[data-account-sync]')){if(remote)show();else void sync(true)}});
+  dialog.addEventListener('click',async e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.hasAttribute('data-auth-close')){dialog.close();return}
+    if(b.dataset.authMode){show(b.dataset.authMode);return}
+    if(b.hasAttribute('data-auth-export')){exportLocal();return}
+    if(b.hasAttribute('data-use-cloud')){await resolve(true);return}
+    if(b.hasAttribute('data-use-local')){await resolve(false);return}
+    if(b.hasAttribute('data-auth-signout')){
+      if(busy||loading){message('Synchronisatie is bezig. Probeer opnieuw.');return}
+      if(dirty()&&!remote)await sync(true);
+      if(dirty()&&!confirm('Er zijn niet-gesynchroniseerde wijzigingen. Je lokale accountkopie blijft bewaard. Toch uitloggen?'))return;
+      try{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await activate(null);dialog.close()}catch{message('Uitloggen mislukt. Probeer opnieuw.')}
+    }
+  });
+  dialog.querySelector('[data-auth-form]').addEventListener('submit',async e=>{
+    e.preventDefault();e.stopPropagation();const form=e.currentTarget,button=form.querySelector('[data-auth-submit]');if(button.disabled)return;button.disabled=true;message('Even bezig…');
+    try{
+      const c=await loadClient(),email=form.elements.email.value.trim(),password=form.elements.password.value;let result;
+      if(mode==='register'){result=await c.auth.signUp({email,password,options:{emailRedirectTo:redirect}});if(result.error)throw result.error;if(!result.data.session){message('Controleer je inbox en bevestig je e-mailadres. Daarna kun je inloggen.');return}}
+      else if(mode==='reset'){result=await c.auth.resetPasswordForEmail(email,{redirectTo:redirect});if(result.error)throw result.error;message('Als het account bestaat, ontvang je een herstelmail.');return}
+      else if(mode==='password'){result=await c.auth.updateUser({password});if(result.error)throw result.error;recovery=false;message('Wachtwoord gewijzigd.');dialog.close();return}
+      else{result=await c.auth.signInWithPassword({email,password});if(result.error)throw result.error}
+      if(result.data.session)await activate(result.data.session);dialog.close();
+    }catch(err){message('Niet gelukt: '+(err?.message||'Controleer je internetverbinding en gegevens.'))}
+    finally{form.elements.password.value='';button.disabled=false}
+  });
+  async function start(){
+    block(true);ui('Accountstatus controleren…');
+    try{const c=await loadClient();const {data,error}=await c.auth.getSession();if(error)throw error;await activate(data.session)}
+    catch{block(false);ui('Accountservice niet bereikbaar. Gastmodus beschikbaar.')}
+    setInterval(()=>{if(document.visibilityState==='visible')void sync()},20000);
+    window.addEventListener('online',()=>void sync(true));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void sync(true)});
+  }
+  return {start,changed,isLoading:()=>loading};
+};
