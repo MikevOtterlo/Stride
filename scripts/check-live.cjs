@@ -17,7 +17,6 @@ async function verifyPublicBackend(){
   assert.ok(settings.ok,'Supabase Auth settings unavailable: HTTP '+settings.status);
   const auth=await settings.json();
   console.log('Google OAuth provider: '+(auth.external?.google===true?'enabled':'not configured'));
-  console.log('Apple OAuth provider: '+(auth.external?.apple===true?'enabled':'not configured'));
   assert.equal(auth.external?.email,true,'Email authentication is disabled');
   assert.notEqual(auth.disable_signup,true,'Signup disabled in hosted project');
   assert.notEqual(auth.mailer_autoconfirm,true,'Email confirmation unexpectedly disabled');
@@ -59,7 +58,6 @@ async function plan(page){await page.locator('[data-tab=plan]').click()}
     assert.equal(await a.title(),expectedTitle);
     await a.locator('[data-account-open]').click();
     assert.equal(await a.locator('[data-auth-provider=google]').isVisible(),true,'Google login button missing');
-    assert.equal(await a.locator('[data-auth-provider=apple]').isVisible(),true,'Apple login button missing');
     await a.locator('[data-auth-mode=register]').click();
     assert.equal(await a.locator('[data-auth-submit]').textContent(),'Registreren');
     await a.locator('[data-auth-close]').click();

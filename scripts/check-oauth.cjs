@@ -65,7 +65,7 @@ function fixture({ href = site, enabled = true, pending = false, previous = null
     navigator: { onLine: true }, localStorage: storage(), sessionStorage,
     location: { href, assign: url => calls.push(['navigate', url]) },
     history: { replaceState: (state, title, url) => calls.push(['clean', url]) },
-    fetch: async () => ({ ok: true, json: async () => ({ external: { google: enabled, apple: enabled } }) }),
+    fetch: async () => ({ ok: true, json: async () => ({ external: { google: enabled } }) }),
     sdk: { createClient(url, key, { auth }) {
       calls.push(['client', auth.flowType, auth.detectSessionInUrl]);
       if (auth.flowType === 'pkce') assert.equal(auth.storage, sessionStorage);
@@ -87,18 +87,17 @@ function fixture({ href = site, enabled = true, pending = false, previous = null
   return { account, calls, click, open, submit, node, sessionStorage };
 }
 
-for (const provider of ['google', 'apple']) {
-  test(provider + ' uses tab-scoped PKCE and a fixed callback', async () => {
-    const f = fixture();
-    await f.account.start();
-    f.open();
-    await f.click({ authProvider: provider });
-    assert.ok(f.calls.some(([event, flow, detect]) => event === 'client' && flow === 'pkce' && detect === false));
-    assert.deepEqual(f.calls.find(([event]) => event === 'provider'), ['provider', provider, callback, true]);
-    assert.deepEqual(f.calls.at(-1), ['navigate', backend + '/auth/v1/authorize']);
-    assert.equal(f.sessionStorage.getItem(storageKey + '-pending'), provider);
-  });
-}
+test('Google uses tab-scoped PKCE and a fixed callback', async () => {
+  const provider = 'google';
+  const f = fixture();
+  await f.account.start();
+  f.open();
+  await f.click({ authProvider: provider });
+  assert.ok(f.calls.some(([event, flow, detect]) => event === 'client' && flow === 'pkce' && detect === false));
+  assert.deepEqual(f.calls.find(([event]) => event === 'provider'), ['provider', provider, callback, true]);
+  assert.deepEqual(f.calls.at(-1), ['navigate', backend + '/auth/v1/authorize']);
+  assert.equal(f.sessionStorage.getItem(storageKey + '-pending'), provider);
+});
 
 test('disabled provider leaves email sign-in available', async () => {
   const f = fixture({ enabled: false });

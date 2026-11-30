@@ -154,10 +154,10 @@ window.createStrideAccount=function(A){
     }
   }
   async function socialSignIn(provider){
-    if(!['google','apple'].includes(provider)||user||oauthBusy||!['login','register'].includes(mode))return;
-    const name=provider==='google'?'Google':'Apple',buttons=[...dialog.querySelectorAll('[data-auth-provider]')],submit=dialog.querySelector('[data-auth-submit]');
+    if(provider!=='google'||user||oauthBusy||!['login','register'].includes(mode))return;
+    const buttons=[...dialog.querySelectorAll('[data-auth-provider]')],submit=dialog.querySelector('[data-auth-submit]');
     if(submit.disabled)return;
-    oauthBusy=true;buttons.forEach(b=>b.disabled=true);submit.disabled=true;message(name+' openen…');
+    oauthBusy=true;buttons.forEach(b=>b.disabled=true);submit.disabled=true;message('Google openen…');
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
     try{
       await loadClient();
@@ -165,7 +165,7 @@ window.createStrideAccount=function(A){
       if(!response.ok)throw Error('auth unavailable');
       const settings=await response.json();
       if(!dialog.open||user||!['login','register'].includes(mode))return;
-      if(settings.external?.[provider]!==true){message('Inloggen met '+name+' is nog niet geactiveerd. Gebruik voorlopig je e-mailadres en wachtwoord.');return}
+      if(settings.external?.[provider]!==true){message('Inloggen met Google is nog niet geactiveerd. Gebruik voorlopig je e-mailadres en wachtwoord.');return}
       const {data,error}=await socialClient().auth.signInWithOAuth({provider,options:{redirectTo:oauthRedirect,skipBrowserRedirect:true}});
       if(error)throw error;
       const target=new URL(data?.url||'');
