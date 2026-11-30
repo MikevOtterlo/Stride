@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const URL='https://mikevotterlo.github.io/Stride/';
 const expectedTitle=require('node:fs').readFileSync('index.html','utf8').match(/<title>([^<]+)<\/title>/i)[1];
 async function verifyPublicBackend(){
-  const response=await fetch(new URL('account.js',URL),{cache:'no-store',signal:AbortSignal.timeout(15000)});
+  const response=await fetch(new (require('node:url').URL)('account.js',URL),{cache:'no-store',signal:AbortSignal.timeout(15000)});
   assert.ok(response.ok,'Live account code could not be loaded');
   const code=await response.text();
   const endpoint=code.match(/https:\/\/[a-z0-9]+\.supabase\.co/)?.[0];
