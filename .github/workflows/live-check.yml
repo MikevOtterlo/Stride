@@ -31,9 +31,11 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Confirm deployed version
         run: |
+          expected=$(grep -o '<title>[^<]*</title>' index.html | head -1)
+          test -n "$expected"
           for i in $(seq 1 36); do
-            if curl -fsSL --max-time 10 "https://mikevotterlo.github.io/Stride/?check=$(date +%s)" | grep -q '<title>STRIDE 4.1'; then
-              echo "STRIDE 4.1 deployed"
+            if curl -fsSL --max-time 10 "https://mikevotterlo.github.io/Stride/?check=$(date +%s)" | grep -Fq "$expected"; then
+              echo "Expected STRIDE version deployed"
               exit 0
             fi
             sleep 10
