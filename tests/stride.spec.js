@@ -67,3 +67,38 @@ test('no page-width overflow on main views', async ({ page }) => {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth+2)).toBe(true);
   }
 });
+
+
+test('Excel XLSX import with transposed percentages', async ({page})=>{
+  await page.locator('[data-tab=pace]').click();
+  const data=await page.evaluate(async ()=>{
+    const zip=new JSZip();
+    zip.file('xl/workbook.xml','<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Tempo" sheetId="1" r:id="rId1"/></sheets></workbook>');
+    zip.file('xl/_rels/workbook.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/></Relationships>');
+    zip.file('xl/worksheets/sheet1.xml','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>%</t></is></c><c r="B1"><v>200</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>100%</t></is></c><c r="B2"><v>24</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>80%</t></is></c><c r="B3"><v>30</v></c></row></sheetData></worksheet>');
+    return zip.generateAsync({type:'base64'});
+  });
+  await page.locator('#csv').setInputFiles({name:'tempo.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(data,'base64')});
+  await expect(page.locator('[data-pace-col="100%"]')).toHaveValue(/^24([.,]0+)?$/);
+  await expect(page.locator('[data-pace-col="80%"]')).toHaveValue(/^30([.,]0+)?$/);
+});
+
+test('weight records retain best repetitions and estimate 1RM',async ({page})=>{
+  await page.locator('[data-tab=pace]').click();
+  await page.locator('[data-table-view=weights]').click();
+  await page.locator('.weight-entry-collapse summary').click();
+  for(const reps of [6,4]){
+    const row=page.locator('[data-weight-row="Box squat"]');
+    await row.locator('[data-wfield=sets]').fill('3');
+    await row.locator('[data-wfield=reps]').fill(String(reps));
+    await row.locator('[data-wfield=kg]').fill('50');
+    await page.locator('#weightsForm button[type=submit]').click();
+    await expect(page.locator('[data-pr-exercise="Box squat"]')).toBeVisible();
+  }
+  const card=page.locator('[data-pr-exercise="Box squat"]');
+  await expect(card.locator('[data-pr-record]')).toHaveCount(1);
+  await expect(card.locator('[data-pr-record] td:nth-child(2) strong')).toHaveText('6');
+  await expect(card.locator('.pr-max b')).toContainText('60');
+  const records=await page.evaluate(()=>JSON.parse(localStorage.getItem('stride-online-v1')).weights);
+  expect(records.filter(x=>x.exercise==='Box squat')).toHaveLength(2);
+});
