@@ -33,14 +33,18 @@ window.createStrideTeam = function createTeam(A) {
     try {
       if (!ready) {
         const profile = data(await db.from('stride_coaches').select('name,pairing_code').maybeSingle());
-        const trainer = profile ? null : data(await db.rpc('stride_linked_coach_name'));
         if (id !== version) return;
         coach = profile;
-        connected = trainer;
         ready = true;
         if (coach) A.openTrainer();
       }
       const tab = A.tab();
+      if (!coach && ['team','scheduleImport'].includes(tab)) {
+        const name = data(await db.rpc('stride_linked_coach_name'));
+        if (id !== version) return;
+        if (name !== connected) schedules = [];
+        connected = name;
+      }
       if (coach && tab === 'team') {
         const linked = data(await db.from('stride_coach_links').select('athlete_id,athlete_name').order('athlete_name'));
         if (id !== version) return;

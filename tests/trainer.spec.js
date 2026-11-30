@@ -136,6 +136,17 @@ test('trainer activation, publication, two linked athletes, feedback and team ca
   await expect(page.getByText('Atleet Twee · 800 m')).toBeVisible();
   await expect(page.getByText('Privéwedstrijd',{exact:true})).toHaveCount(0);
   await expect(page.locator('[data-team-day="2027-01-20"] small')).toHaveText('2');
+  await page.locator('[data-team-day="2027-01-20"]').click();
+  await expect(page.getByRole('button',{name:'Hele maand'})).toBeVisible();
+
+  await athlete.locator('[data-tab=team]').click();
+  await expect(athlete.getByRole('heading',{name:'Trainer Test'})).toBeVisible();
+  athlete.once('dialog',dialog=>dialog.accept());
+  await athlete.locator('[data-team-action=unlink]').click();
+  await expect(athlete.locator('[data-team-form=join]')).toBeVisible();
+  await page.locator('[data-team-action=refresh]').click();
+  await expect(page.getByText('Atleet Eén · 400 m')).toHaveCount(0);
+  await expect(page.getByText('Atleet Twee · 800 m')).toBeVisible();
 });
 
 test('eight unique exercises, rotation through all 56 and all timer phases', async ({page}) => {
