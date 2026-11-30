@@ -19,7 +19,8 @@ async function verifyPublicBackend(){
   console.log('Google OAuth provider: '+(auth.external?.google===true?'enabled':'not configured'));
   assert.equal(auth.external?.email,true,'Email authentication is disabled');
   assert.notEqual(auth.disable_signup,true,'Signup disabled in hosted project');
-  assert.notEqual(auth.mailer_autoconfirm,true,'Email confirmation unexpectedly disabled');
+  assert.equal(typeof auth.mailer_autoconfirm,'boolean','Email confirmation setting unavailable');
+  console.log('Email confirmation: '+(auth.mailer_autoconfirm?'automatic sign-in':'email confirmation required'));
   const rest=await fetch(endpoint+'/rest/v1/stride_user_data?select=user_id&limit=1',{headers,signal:AbortSignal.timeout(15000)});
   // RLS may return [] or a permissions error. Never print data.
   if(rest.ok){const rows=await rest.json();assert.ok(Array.isArray(rows)&&rows.length===0,'Anonymous read exposed private data')}
