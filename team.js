@@ -1,0 +1,393 @@
+/* STRIDE Trainer, trainingsschema’s en wedstrijdkalender. */
+window.createStrideTeam = function createTeam(A) {
+  const {escape: esc, fmtDate, dayObj, today} = A;
+  let user, api, coach, connected, roster = [], selected = '', feedback = [], meets = [], schedules = [];
+  let version = 0, session = 0, pending = false, writing = false, ready = false, error = '', notice = '';
+  let month = today().slice(0, 7), day = '', edit = null, lastPanel, lastHtml, publication;
+
+  function data(result) {
+    if (result.error) throw result.error;
+    return result.data;
+  }
+
+  function accountChanged(next, client) {
+    session++;
+    version++;
+    user = next;
+    api = client;
+    coach = connected = null;
+    ready = pending = writing = false;
+    roster = feedback = meets = schedules = [];
+    selected = error = notice = '';
+    publication = edit = null;
+    month = today().slice(0, 7);
+    day = '';
+    draw(true);
+    if (user) void refresh();
+  }
+
+  async function refresh() {
+    if (!user || pending || writing) return;
+    const id = ++version, db = api;
+    pending = true;
+    try {
+      if (!ready) {
+        const profile = data(await db.from('stride_coaches').select('name,pairing_code').maybeSingle());
+        const trainer = profile ? null : data(await db.rpc('stride_linked_coach_name'));
+        if (id !== version) return;
+        coach = profile;
+        connected = trainer;
+        ready = true;
+        if (coach) A.openTrainer();
+      }
+      const tab = A.tab();
+      if (coach && tab === 'team') {
+        const linked = data(await db.from('stride_coach_links').select('athlete_id,athlete_name').order('athlete_name'));
+        if (id !== version) return;
+        const athlete = linked.some(row => row.athlete_id === selected) ? selected : linked[0]?.athlete_id || '';
+        const logs = athlete ? data(await db.rpc('stride_team_feedback', {p_athlete: athlete})) : [];
+        if (id !== version) return;
+        roster = linked;
+        selected = athlete;
+        feedback = logs.map(row => row.training);
+      }
+      if (coach && tab === 'race') {
+        const rows = data(await db.rpc('stride_team_races'));
+        if (id !== version) return;
+        meets = rows.map(row => ({...row.meet, athleteName: row.athlete_name})).filter(A.validMeet);
+      }
+      if (tab === 'scheduleImport') {
+        const rows = data(await db.from('stride_coach_schedules').select('id,title,trainings').order('created_at', {ascending:false}));
+        if (id !== version) return;
+        schedules = rows;
+      }
+      error = '';
+    } catch {
+      if (id === version) error = 'De teamgegevens konden niet worden bijgewerkt. Ververs om opnieuw te proberen.';
+    } finally {
+      if (id === version) {
+        pending = false;
+        draw();
+      }
+    }
+  }
+
+  function status() {
+    return `<p class="muted" role="status">${esc(error || notice || (pending ? 'Teamgegevens laden…' : ''))}</p>`;
+  }
+
+  function teamView() {
+    if (!user) return A.trainerMode() ? `<h1>STRIDE Trainer</h1><div class="card">
+      <h2>Voor atletiektrainers</h2><p>Beheer je groep, deel trainingsschema’s en bekijk evaluaties en wedstrijden.</p>
+      <p>Ben je atleet? Open de atletenapp.</p>
+      <div class="row"><button class="primary" data-team-action="login">Inloggen</button><button data-team-action="register">Account maken</button><a class="stride-link" href="./">Naar STRIDE voor atleten</a></div>
+      </div>` : `<h1>Mijn trainer</h1><div class="card"><p>Log in om je met een koppelcode aan je trainer te verbinden.</p><button class="primary" data-team-action="login">Inloggen</button></div>`;
+    if (!ready) return `<h1>${A.trainerMode() ? 'STRIDE Trainer' : 'Mijn trainer'}</h1><div class="card">${status()}<button data-team-action="refresh">Verversen</button></div>`;
+    if (coach) return trainerView();
+    if (A.trainerMode()) return `<h1>Trainersaccount activeren</h1><div class="card">
+      <p>Deze omgeving is bedoeld voor mensen die atleten begeleiden. Activeer deze rol alleen als je zelf trainer bent. Dit account opent daarna de trainersomgeving.</p>
+      ${connected ? '<p>Je bent al als atleet gekoppeld. Gebruik een apart account voor je rol als trainer.</p>' : `
+      <form data-team-form="activate" class="stride-editor">
+        <label>Je naam als trainer<input name="name" autocomplete="name" minlength="2" maxlength="80" required></label>
+        <label class="team-consent"><input name="confirm" type="checkbox" required>Ik ben trainer en wil dit account als trainersaccount gebruiken.</label>
+        <div><button class="primary" type="submit">Trainersaccount activeren</button></div>
+      </form>`}
+      <p><a class="stride-link" href="./">Naar STRIDE voor atleten</a></p>${status()}</div>`;
+    return `<h1>Mijn trainer</h1><div class="card">${connected ? `
+      <h2>${esc(connected)}</h2><p>Je trainer kan je opgeslagen trainingsevaluaties en wedstrijden inzien.</p>
+      <div class="row"><button class="primary" data-team-action="schedules">Schema importeren</button><button data-team-action="unlink">Koppeling verbreken</button></div>` : `
+      <h2>Koppel je trainer</h2><p>Vraag je trainer om de koppelcode. Door te koppelen deel je je opgeslagen trainingsevaluaties en wedstrijden met die trainer.</p>
+      <form data-team-form="join" class="stride-editor">
+        <label>Je naam voor de trainer<input name="name" autocomplete="name" minlength="2" maxlength="80" required></label>
+        <label>Koppelcode<input name="code" autocapitalize="characters" spellcheck="false" maxlength="50" required></label>
+        <div><button class="primary" type="submit">Trainer koppelen</button></div>
+      </form>`}${status()}</div>`;
+  }
+
+  function trainerView() {
+    return `<div class="row between"><h1>Mijn atleten</h1><button data-team-action="refresh">Verversen</button></div>
+      <div class="card"><h2>Koppelcode</h2><p>Deel deze code met je atleten. Zij vullen hem in bij Mijn trainer.</p>
+      <label for="stride-code">Jouw code</label>
+      <input id="stride-code" class="team-code" readonly value="${esc(coach.pairing_code.match(/.{1,8}/g).join('-'))}">
+      <button data-team-action="copy">Kopieer code</button>${status()}</div>
+      <div class="card"><h2>Trainingsevaluaties</h2>${roster.length ? `
+        <div class="row between"><label>Atleet<select id="stride-feedback-athlete">${roster.map(row => `
+          <option value="${esc(row.athlete_id)}" ${row.athlete_id === selected ? 'selected' : ''}>${esc(row.athlete_name)}</option>`).join('')}</select></label>
+          <button data-team-action="remove">Koppeling verbreken</button></div>
+        <div id="stride-feedback-list">${feedbackMarkup()}</div>` : `<p>${pending ? 'Atleten laden…' : 'Er zijn nog geen atleten gekoppeld.'}</p>`}</div>`;
+  }
+
+  function feedbackMarkup() {
+    return feedback.length ? feedback.map(training => {
+      const log = training.log || {};
+      const date = typeof training.date === 'string' && !isNaN(dayObj(training.date)) ?
+        fmtDate(training.date, {day:'numeric', month:'long', year:'numeric'}) : '';
+      const times = Array.isArray(log.times) ? log.times : [];
+      const sets = Array.isArray(training.sets) ? training.sets : [];
+      const strength = Array.isArray(training.strength) ? training.strength : [];
+      const weights = Array.isArray(training.weights) ? training.weights : [];
+      const run = sets.map((set, i) => {
+        const values = Array.isArray(times[i]) ? times[i].map((time, j) => time ? `<li>Herhaling ${j+1}: ${esc(A.showTime(time))}</li>` : '').join('') : '';
+        const target = log.targets?.[i];
+        return values || target ? `<li><strong>${esc(set?.label || (set?.reps+' × '+set?.distance+(set?.kind==='minutes'?' min':' m')))}</strong>
+          ${target ? `<div>Streeftijd ${esc(A.showTime(target))}</div>` : ''}${values ? `<ul>${values}</ul>` : ''}</li>` : '';
+      }).join('');
+      const lifting = weights.map(row => {
+        const load = row.mode === 'kg' ? row.kg+' kg' : row.mode === 'assist' ? row.kg+' kg ondersteuning' : row.mode === 'band' ? 'Elastiek / overig' : 'Lichaamsgewicht';
+        return `<li><strong>${esc(row.exercise)}</strong> · ${esc(row.sets)} × ${esc(row.reps)} · ${esc(load)}${row.note ? ` <div>${esc(row.note)}</div>` : ''}</li>`;
+      }).join('') + strength.map((item, i) => log.strength?.[i] ? `<li><strong>${esc(item?.name)}</strong> · ${esc(log.strength[i])}</li>` : '').join('');
+      return `<details class="team-feedback" data-feedback-id="${esc(training.id)}">
+        <summary>${esc(training.name)} · ${esc(date)}${training.start ? ' · '+esc(training.start) : ''} · ${esc(log.feeling)}</summary>
+        ${log.comment ? `<p class="team-notes">${esc(log.comment)}</p>` : ''}
+        ${run ? `<h3>Gelopen tijden</h3><ul>${run}</ul>` : ''}
+        ${lifting ? `<h3>Kracht</h3><ul>${lifting}</ul>` : ''}
+        ${!run && !lifting && !log.comment ? '<p>De atleet heeft het trainingsgevoel ingevuld.</p>' : ''}
+      </details>`;
+    }).join('') : `<p>${pending ? 'Evaluaties laden…' : 'Deze atleet heeft nog geen evaluaties opgeslagen.'}</p>`;
+  }
+
+  function scheduleView() {
+    const title = coach ? 'Gepubliceerde schema’s' : 'Schema’s van je trainer';
+    if (!user) return `<div class="card"><h2>${title}</h2><p>Log in en koppel je trainer om gedeelde schema’s te krijgen.</p><button data-team-action="login">Inloggen</button></div>`;
+    return `<div class="card"><div class="row between"><h2>${title}</h2><button data-team-action="refresh">Verversen</button></div>${status()}
+      ${schedules.length ? `<ul class="team-list">${schedules.map(schedule => {
+        const list = Array.isArray(schedule.trainings) ? schedule.trainings : [];
+        const dates = list.map(t => t?.date).filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(dayObj(date))).sort();
+        const format = date => fmtDate(date, {day:'numeric',month:'short',year:'numeric'});
+        const span = dates.length ? ' · '+format(dates[0])+(dates.at(-1)!==dates[0]?' t/m '+format(dates.at(-1)):'') : '';
+        const missing = coach ? 0 : A.remaining(schedule);
+        return `<li class="row between"><div><strong>${esc(schedule.title)}</strong><small>${list.length} ${list.length===1?'training':'trainingen'}${esc(span)}</small></div>
+          ${coach ? '' : missing ? `<button class="primary" data-team-import="${esc(schedule.id)}">${missing === list.length ? 'Zet in mijn planning' : 'Voeg ontbrekende trainingen toe'}</button>` : '<span class="tag">Staat in je planning</span>'}</li>`;
+      }).join('')}</ul>` : pending ? '' : `<p>${coach ? 'Je hebt nog geen schema gepubliceerd.' : connected ? 'Je trainer heeft nog geen schema gepubliceerd.' : 'Koppel je trainer om gedeelde schema’s te zien.'}</p>
+        ${!coach && !connected ? '<button data-team-action="link">Naar Mijn trainer</button>' : ''}`}
+    </div>`;
+  }
+
+  function racesView() {
+    const trainer = A.trainerMode();
+    const [year, number] = month.split('-').map(Number);
+    const base = dayObj(month + '-01');
+    const title = base.toLocaleDateString('nl-NL', {month:'long',year:'numeric'});
+    const events = (trainer ? meets : A.races()).filter(meet => meet.date.startsWith(month))
+      .sort((a,b) => a.date.localeCompare(b.date) || (a.time||'99:99').localeCompare(b.time||'99:99') || a.name.localeCompare(b.name));
+    const totals = new Map();
+    for (const meet of events) totals.set(meet.date, (totals.get(meet.date) || 0) + 1);
+    const list = day ? events.filter(meet => meet.date === day) : events;
+    return `<div class="row between"><h1>Wedstrijdkalender</h1>${trainer ?
+      '<button data-team-action="refresh">Verversen</button>' : '<button class="primary" data-team-action="new-meet">＋ Wedstrijd</button>'}</div>
+      ${trainer && (pending || error) ? status() : ''}
+      ${edit && !trainer ? meetForm(edit) : ''}
+      <div class="card"><div class="meet-controls">
+        <button data-team-month="-1" aria-label="Vorige maand">‹</button><h2>${esc(title)}</h2><button data-team-month="1" aria-label="Volgende maand">›</button>
+      </div><div class="meet-grid">${['ma','di','wo','do','vr','za','zo'].map(d => `<span class="meet-weekday">${d}</span>`).join('')}
+        ${'<span></span>'.repeat((base.getDay()+6)%7)}
+        ${Array.from({length:new Date(year,number,0).getDate()}, (_,i) => {
+          const date = month+'-'+String(i+1).padStart(2,'0');
+          const total = totals.get(date) || 0;
+          return `<button class="meet-day ${total?'has-meet':''}" data-team-day="${date}" aria-pressed="${day===date}" aria-label="${esc(fmtDate(date)+(total?', '+total+' in agenda':''))}">${i+1}${total?`<small>${total}</small>`:''}</button>`;
+        }).join('')}</div>
+        <button data-team-action="this-month">Deze maand</button></div>
+      <div class="card"><div class="row between"><h2>${day ? esc(fmtDate(day)) : 'Wedstrijden in '+esc(title)}</h2>
+      ${day ? '<button data-team-action="all-days">Hele maand</button>' : ''}</div>
+      ${list.length ? `<ul class="team-list">${list.map(meet => `<li class="row between"><div><strong>${esc(meet.name)}</strong>
+        <small>${esc(fmtDate(meet.date))}${meet.time?' · '+esc(meet.time):''}${meet.place?' · '+esc(meet.place):''}</small>
+        <div>${trainer?esc(meet.athleteName)+' · ':''}${esc(meet.event)}</div></div>
+        ${trainer?'':`<button data-team-meet="${esc(meet.id)}">Bewerken</button>`}</li>`).join('')}</ul>` :
+        `<p>${trainer && pending ? 'Wedstrijden laden…' : 'Geen wedstrijden in deze periode.'}</p>`}</div>`;
+  }
+
+  function meetForm(meet) {
+    return `<div class="card"><h2>${meet.id?'Wedstrijd bewerken':'Wedstrijd toevoegen'}</h2>
+      <form data-team-form="meet" class="stride-editor"><label>Wedstrijd<input name="name" value="${esc(meet.name)}" maxlength="120" required></label>
+      <div class="grid"><label>Datum<input name="date" type="date" value="${esc(meet.date)}" required></label><label>Starttijd (optioneel)<input name="time" type="time" value="${esc(meet.time)}"></label></div>
+      <div class="grid"><label>Onderdeel<input name="event" value="${esc(meet.event)}" maxlength="120" placeholder="Bijv. 400 m" required></label><label>Plaats (optioneel)<input name="place" value="${esc(meet.place)}" maxlength="120"></label></div>
+      <div class="row"><button class="primary" type="submit">Opslaan</button><button type="button" data-team-action="cancel">Annuleren</button>
+      ${meet.id?'<button type="button" data-team-action="delete">Verwijderen</button>':''}</div></form></div>`;
+  }
+
+  function draw(force = false) {
+    const panel = document.querySelector('#stride-team-panel');
+    if (!panel) return;
+    const tab = A.tab();
+    if (!force && panel.contains(document.activeElement) &&
+        document.activeElement.matches('input:not([readonly]), select, textarea')) {
+      const list = panel.querySelector('#stride-feedback-list');
+      if (list) {
+        const markup = feedbackMarkup();
+        if (list.innerHTML !== markup) list.innerHTML = markup;
+      }
+      return;
+    }
+    const html = A.trainerMode() && !coach || tab === 'team' ? teamView() : tab === 'race' ? racesView() : scheduleView();
+    if (!force && panel === lastPanel && html === lastHtml) return;
+    const open = new Set([...panel.querySelectorAll('details[open]')].map(item => item.dataset.feedbackId));
+    panel.innerHTML = html;
+    lastPanel = panel;
+    lastHtml = html;
+    for (const item of panel.querySelectorAll('details[data-feedback-id]')) item.open = open.has(item.dataset.feedbackId);
+  }
+
+  async function write(action, success, update) {
+    if (writing) return false;
+    const id = session;
+    version++;
+    writing = true;
+    pending = false;
+    error = notice = '';
+    const button = document.activeElement?.closest('button');
+    if (button) button.disabled = true;
+    try {
+      data(await action());
+      if (id !== session) return false;
+      notice = success;
+      update?.();
+      return true;
+    } catch (failure) {
+      if (id === session) {
+        const reasons = ['Deze koppelcode is ongeldig.', 'Verbreek eerst je bestaande koppeling.', 'Dit account is ingesteld voor een trainer.', 'Dit atletenaccount is al gekoppeld aan een trainer.'];
+        error = reasons.includes(failure.message) ? failure.message : 'Wijziging niet opgeslagen. Probeer opnieuw.';
+        const status = document.querySelector('#stride-team-panel [role="status"]');
+        if (status) status.textContent = error;
+      }
+      return false;
+    } finally {
+      if (id === session) {
+        writing = false;
+        if (button) button.disabled = false;
+        if (!error) { draw(true); void refresh(); }
+      }
+    }
+  }
+
+  async function publish(title, trainings) {
+    if (!coach || writing) return 'Je trainersaccount is nog niet klaar om te publiceren.';
+    const signature = JSON.stringify([title, trainings]);
+    if (publication?.signature !== signature) publication = {signature,id:A.uid()};
+    const id = publication.id, db = api;
+    const done = await write(async () => {
+      const result = await db.from('stride_coach_schedules').insert({id,title,trainings});
+      if (result.error?.code !== '23505') return result;
+      const previous = await db.from('stride_coach_schedules').select('id').eq('id',id).maybeSingle();
+      return previous.data?.id === id ? previous : result;
+    }, 'Schema gepubliceerd voor je gekoppelde atleten.');
+    if (done) publication = null;
+    return done ? '' : error || 'Publiceren is niet gelukt.';
+  }
+
+  document.addEventListener('submit', event => {
+    const form = event.target, type = form.dataset.teamForm;
+    if (!type) return;
+    event.preventDefault();
+    const fields = new FormData(form);
+    const name = String(fields.get('name')).trim();
+    if (type === 'meet' && edit && !A.trainerMode()) {
+      const meet = {id:edit.id||A.uid(),name,date:fields.get('date'),time:fields.get('time'),event:fields.get('event').trim(),place:fields.get('place').trim()};
+      if (!A.validMeet(meet)) { alert('Vul een geldige datum, wedstrijdnaam en onderdeel in.'); return; }
+      if (!A.saveRaces(A.races().filter(race => race.id !== meet.id).concat(meet))) return;
+      month = meet.date.slice(0,7);
+      day = '';
+      edit = null;
+      draw(true);
+      return;
+    }
+    if (!user || !ready || name.length < 2) return;
+    if (type === 'activate' && A.trainerMode() && !coach) {
+      void write(() => api.rpc('stride_enable_coach',{p_name:name,p_confirm:fields.get('confirm')==='on'}), 'Trainersaccount geactiveerd.', () => {ready = false;});
+    }
+    if (type === 'join' && !A.trainerMode() && !coach) {
+      void write(() => api.rpc('stride_join_coach',{p_name:name,p_code:fields.get('code')}), 'Trainer gekoppeld.', () => {ready = false;});
+    }
+  });
+
+  document.addEventListener('change', event => {
+    if (event.target.id !== 'stride-feedback-athlete') return;
+    selected = event.target.value;
+    feedback = [];
+    version++;
+    pending = false;
+    void refresh();
+    draw();
+  });
+
+  document.addEventListener('click', event => {
+    const target = event.target.closest('button');
+    if (!target) return;
+    const {teamAction:action,teamMonth,teamDay,teamImport,teamMeet} = target.dataset;
+    if (teamImport && !A.trainerMode()) {
+      const schedule = schedules.find(row => row.id === teamImport);
+      if (schedule) {
+        const count = A.addSchedule(schedule);
+        if (count) notice = count+(count===1?' training staat in je planning.':' trainingen staan in je planning.');
+        draw(true);
+      }
+    }
+    if (teamMonth || teamDay) {
+      if (teamMonth) {
+        const date = dayObj(month+'-01');
+        date.setMonth(date.getMonth()+Number(teamMonth));
+        month = A.dateKey(date).slice(0,7);
+        day = '';
+      } else day = day === teamDay ? '' : teamDay;
+      draw(true);
+      document.querySelector(teamMonth ? `[data-team-month="${teamMonth}"]` : `[data-team-day="${teamDay}"]`)?.focus();
+    }
+    if (teamMeet && !A.trainerMode()) {
+      edit = A.races().find(meet => meet.id === teamMeet);
+      draw(true);
+      document.querySelector('[data-team-form="meet"] [name="name"]')?.focus();
+    }
+    if (!action) return;
+    if (action === 'login' || action === 'register') A.openAccount(action);
+    if (action === 'refresh') { notice = ''; void refresh(); draw(true); }
+    if (action === 'link') A.go('team');
+    if (action === 'schedules') A.go('scheduleImport');
+    if (action === 'copy') {
+      const code = document.querySelector('#stride-code');
+      code.select();
+      void navigator.clipboard?.writeText(code.value).then(() => {notice='Koppelcode gekopieerd.';draw(true);}).catch(() => {});
+    }
+    if (action === 'unlink' && user && confirm('Je koppeling verbreken? Je trainer verliest toegang tot je wedstrijden en trainingsevaluaties.')) {
+      void write(() => api.from('stride_coach_links').delete().eq('athlete_id',user.id),'Koppeling verbroken.',() => {
+        connected = null;
+        schedules = [];
+        ready = false;
+      });
+    }
+    if (action === 'remove' && selected && confirm('De koppeling met deze atleet verbreken?')) {
+      void write(() => api.from('stride_coach_links').delete().eq('athlete_id',selected),'Koppeling verbroken.',() => {
+        roster = roster.filter(row => row.athlete_id!==selected);
+        selected = '';
+        feedback = [];
+        meets = [];
+      });
+    }
+    if (action === 'new-meet') {
+      edit = {date:day||(month===today().slice(0,7)?today():month+'-01')};
+      draw(true);
+      document.querySelector('[data-team-form="meet"] [name="name"]')?.focus();
+    }
+    if (action === 'cancel' || (action === 'delete' && edit?.id && confirm('Deze wedstrijd verwijderen?'))) {
+      if (action==='delete' && !A.saveRaces(A.races().filter(meet => meet.id!==edit.id))) return;
+      edit = null;
+      draw(true);
+    }
+    if (action === 'this-month' || action === 'all-days') {
+      if (action === 'this-month') month = today().slice(0,7);
+      day = '';
+      draw(true);
+    }
+  });
+
+  function onTab() {
+    version++;
+    pending = false;
+    draw(true);
+    if (['team','scheduleImport','race'].includes(A.tab())) void refresh();
+  }
+  setInterval(() => {
+    if (document.visibilityState==='visible' && ['team','scheduleImport','race'].includes(A.tab())) void refresh();
+  },20000);
+  window.addEventListener('online', () => void refresh());
+  window.addEventListener('focus', () => {if (['team','scheduleImport','race'].includes(A.tab())) void refresh();});
+  return {accountChanged,draw,onTab,publish,isCoach:() => !!coach};
+};

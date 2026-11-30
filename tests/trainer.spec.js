@@ -1,0 +1,189 @@
+const {test, expect} = require('@playwright/test');
+
+function mockBackend() {
+  const profiles = new Map(), links = new Map(), schedules = [], snapshots = new Map();
+  return (key, table, action, body) => {
+    if (!key) return {data:null};
+    const pair = links.get(key);
+    if (action === 'read') {
+      if (table === 'stride_user_data') return {data:snapshots.get(key) || null};
+      if (table === 'stride_coaches') return {data:profiles.get(key) || null};
+      if (table === 'stride_coach_links') return {data:[...links.values()].filter(row=>row.coach===key)};
+      if (table === 'stride_coach_schedules') return {data:schedules.filter(row=>row.coach===key||row.coach===pair?.coach)};
+    }
+    if (action === 'insert') {schedules.push({...body,coach:key});return {data:null};}
+    if (action === 'delete') {links.delete(body);return {data:null};}
+    if (table === 'stride_linked_coach_name') return {data:profiles.get(pair?.coach)?.name || null};
+    if (table === 'stride_enable_coach') {
+      if (!body.p_confirm) return {error:{message:'Bevestig dat je trainer bent.'}};
+      profiles.set(key,{name:body.p_name,pairing_code:'6158938BAFD4451387E5488D4FD7DF12'});
+      return {data:null};
+    }
+    if (table === 'stride_join_coach') {
+      const trainer=[...profiles].find(([name,profile])=>profile.pairing_code===body.p_code.replaceAll('-',''));
+      if (!trainer) return {error:{message:'Deze koppelcode is ongeldig.'}};
+      links.set(key,{athlete_id:key,athlete_name:body.p_name,coach:trainer[0]});
+      return {data:null};
+    }
+    if (table === 'stride_save_snapshot') {
+      const revision=(snapshots.get(key)?.revision||0)+1;
+      snapshots.set(key,{snapshot:body.p_snapshot,revision});
+      return {data:revision};
+    }
+    if (table === 'stride_team_feedback') {
+      if (links.get(body.p_athlete)?.coach!==key) return {data:[]};
+      return {data:(snapshots.get(body.p_athlete)?.snapshot.trainings||[]).filter(t=>t.log).map(training=>({training}))};
+    }
+    if (table === 'stride_team_races') return {data:[...links.values()].filter(link=>link.coach===key).flatMap(link=>
+      (snapshots.get(link.athlete_id)?.snapshot.races||[]).map(meet=>({meet,athlete_name:link.athlete_name})))};
+  };
+}
+
+async function setup(page, backend, id, url='/', timer=false) {
+  await page.addInitScript(id=>window.mockUser=id,id);
+  await page.exposeFunction('strideTestDb',(key,table,action,body)=>backend(key,table,action,body));
+  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@*/+esm',route=>route.fulfill({
+    contentType:'application/javascript',headers:{'Access-Control-Allow-Origin':'*'},
+    body:"export function createClient(){const session=window.mockUser?{user:{id:window.mockUser,email:window.mockUser+'@example.invalid'}}:null;const call=(table,action,body)=>window.strideTestDb(window.mockUser,table,action,body);return {auth:{onAuthStateChange(){},async getSession(){return {data:{session}}}},rpc:(name,args)=>call(name,'rpc',args),from(table){return {select(){return this},eq(){return this},maybeSingle(){return call(table,'read')},order(){return call(table,'read')},insert(body){return call(table,'insert',body)},delete(){return {eq(_,id){return call(table,'delete',id)}}}}}}}"
+  }));
+  const now=new Date('2027-01-05T10:00:00Z');
+  if(timer)await page.clock.install({time:now});
+  else await page.clock.setFixedTime(now);
+  await page.goto(url);
+  await expect(page.locator('[data-account-open]')).toBeEnabled();
+}
+
+test('trainer activation, publication, two linked athletes, feedback and team calendar', async ({page,context}) => {
+  const backend = mockBackend();
+  await setup(page,backend,'coach','/?trainer=1');
+  const activate=page.locator('[data-team-form=activate]');
+  await activate.locator('[name=name]').fill('Trainer Test');
+  await expect(activate.locator('[name=confirm]')).not.toBeChecked();
+  await activate.getByRole('button').click();
+  await expect(activate).toBeVisible();
+  await activate.locator('[name=confirm]').check();
+  await activate.getByRole('button').click();
+  const code=await page.locator('#stride-code').inputValue();
+
+  const athlete=await context.newPage();
+  const second=await context.newPage();
+  const outsider=await context.newPage();
+  async function link(target,id,name) {
+    await setup(target,backend,id);
+    await target.locator('[data-tab=team]').click();
+    const form=target.locator('[data-team-form=join]');
+    await form.locator('[name=name]').fill(name);
+    await form.locator('[name=code]').fill(code);
+    await form.getByRole('button').click();
+    await expect(target.getByRole('heading',{name:'Trainer Test'})).toBeVisible();
+  }
+  await link(athlete,'athlete','Atleet Eén');
+  await link(second,'second','Atleet Twee');
+  await setup(outsider,backend,'outsider');
+
+  await page.locator('[data-tab=scheduleImport]').click();
+  await page.locator('summary').filter({hasText:'Of plak de tekst uit je schema'}).click();
+  await page.locator('#scheduleText').fill('12 januari 2027 18:00 Baantraining\n3x200m op 70%\n3 min hp\n14 januari 2027 18:00 Tempotraining\n2x400m op 75%');
+  await page.locator('[data-parse-text]').click();
+  await expect(page.getByText('2 trainingen herkend',{exact:true})).toBeVisible();
+  await page.locator('#publishSchedule [name=title]').fill('Januarischema');
+  await page.locator('#publishSchedule button').click();
+  await expect(page.getByText('Januarischema',{exact:true})).toBeVisible();
+  for (const target of [athlete,second]) {
+    await target.locator('[data-tab=scheduleImport]').click();
+    await expect(target.getByText('Januarischema',{exact:true})).toBeVisible();
+    await target.getByRole('button',{name:'Zet in mijn planning'}).click();
+    await expect(target.getByText('Staat in je planning')).toBeVisible();
+    await target.locator('[data-tab=plan]').click();
+    await expect(target.locator('[data-log]')).toHaveCount(2);
+  }
+  await outsider.locator('[data-tab=scheduleImport]').click();
+  await expect(outsider.getByText('Januarischema',{exact:true})).toHaveCount(0);
+
+  await athlete.locator('[data-log]').first().click();
+  await athlete.locator('#feeling').selectOption('Goed');
+  await athlete.locator('#comment').fill('De laatste serie ging beter.');
+  await athlete.locator('[data-log-set]').first().fill('28,5');
+  await athlete.getByRole('button',{name:'Resultaten opslaan'}).click();
+  await expect(athlete.locator('[data-account-status]')).toContainText('Gesynchroniseerd');
+
+  async function enterMeet(target,name,event) {
+    await target.locator('[data-tab=race]').click();
+    await target.locator('[data-team-action=new-meet]').click();
+    const race=target.locator('[data-team-form=meet]');
+    await race.locator('[name=date]').fill('2027-01-20');
+    await race.locator('[name=name]').fill(name);
+    await race.locator('[name=event]').fill(event);
+    await race.getByRole('button',{name:'Opslaan'}).click();
+    await expect(target.getByText(name,{exact:true})).toBeVisible();
+    await expect(target.locator('[data-account-status]')).toContainText('Gesynchroniseerd');
+  }
+  await enterMeet(athlete,'Indoor A','400 m');
+  await enterMeet(second,'Indoor B','800 m');
+  await enterMeet(outsider,'Privéwedstrijd','60 m');
+  await expect(second.getByText('Indoor A',{exact:true})).toHaveCount(0);
+
+  await page.locator('[data-tab=team]').click();
+  await expect(page.locator('#stride-feedback-athlete option')).toHaveCount(2);
+  await page.locator('#stride-feedback-athlete').selectOption({label:'Atleet Eén'});
+  await page.getByText(/Baantraining.*Goed/).click();
+  await expect(page.getByText('De laatste serie ging beter.')).toBeVisible();
+  await expect(page.getByText(/28,5 s/)).toBeVisible();
+  await page.locator('#stride-feedback-athlete').selectOption({label:'Atleet Twee'});
+  await expect(page.getByText('Deze atleet heeft nog geen evaluaties opgeslagen.')).toBeVisible();
+  await page.locator('[data-tab=race]').click();
+  await expect(page.getByText('Atleet Eén · 400 m')).toBeVisible();
+  await expect(page.getByText('Atleet Twee · 800 m')).toBeVisible();
+  await expect(page.getByText('Privéwedstrijd',{exact:true})).toHaveCount(0);
+  await expect(page.locator('[data-team-day="2027-01-20"] small')).toHaveText('2');
+});
+
+test('eight unique exercises, rotation through all 56 and all timer phases', async ({page}) => {
+  await setup(page,()=>({data:null}),null,'/',true);
+  await page.locator('[data-tab=core]').click();
+  const items=page.locator('[data-core-exercise] strong');
+  const seen=new Set();
+  for(let i=0;i<7;i++){
+    const names=await items.allTextContents();
+    expect(names).toHaveLength(8);
+    expect(new Set(names).size).toBe(8);
+    names.forEach(name=>seen.add(name));
+    if(i<6)await page.locator('[data-core-draw]').click();
+  }
+  expect(seen.size).toBe(56);
+  await page.locator('[data-core-toggle]').click();
+  await expect(page.locator('[data-core-time]')).toHaveText('00:40');
+  await page.clock.fastForward(40000);
+  await expect(page.locator('[data-core-phase]')).toHaveText('Rust · 1 van 8');
+  await expect(page.locator('[data-core-time]')).toHaveText('00:20');
+  await page.clock.fastForward(20000);
+  await expect(page.locator('[data-core-phase]')).toHaveText('Actief · 2 van 8');
+  await page.locator('[data-core-toggle]').click();
+  await page.clock.fastForward(120000);
+  await expect(page.locator('[data-core-phase]')).toHaveText('Actief · 2 van 8');
+  await page.locator('[data-core-toggle]').click();
+  await page.clock.fastForward(420000);
+  await expect(page.locator('[data-core-phase]')).toHaveText('Klaar');
+  await page.locator('[data-core-reset]').click();
+  await expect(page.locator('[data-core-time]')).toHaveText('00:40');
+});
+
+test('new views fit narrow phones, tablets and desktop in dark system mode', async ({page}) => {
+  await page.emulateMedia({colorScheme:'dark'});
+  await setup(page,()=>({data:null}),null);
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  for (const width of [320,390,768,1280]) {
+    await page.setViewportSize({width,height:900});
+    for (const tab of ['team','scheduleImport','race','core','settings']) {
+      await page.locator('[data-tab='+tab+']').click();
+      await expect(page.locator('#view h1')).toBeVisible();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    await page.locator('[data-tab=race]').click();
+    await page.locator('[data-team-action=new-meet]').click();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.locator('[data-team-action=cancel]').click();
+  }
+  expect(errors).toEqual([]);
+});
