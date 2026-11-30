@@ -1,5 +1,5 @@
 # STRIDE 4.0 — account- en synchronisatieplan (voorbereiding)
-Status: database-migratie voorbereid; authenticatie en frontend nog NIET aangesloten. De live 3.1-app blijft lokaal werken.
+Status: database en frontend gekoppeld aan het STRIDE Supabase-project. Broncode van 4.0 gepubliceerd op main. Openbare registratie vereist bevestigingsmailconfiguratie; echte end-to-endtests nog open.
 
 ## Configuratie
 1. Gebruik een apart Supabase-project, bij voorkeur in een EU-regio.
@@ -27,3 +27,6 @@ Status: database-migratie voorbereid; authenticatie en frontend nog NIET aangesl
 - Privacyverklaring en bewaartermijnen vastleggen vóór bredere uitrol.
 
 De database-migratie is nog niet uitgevoerd of tegen een echte Supabase-database getest.
+
+## Implementatie 4.0
+`account.js` verzorgt registratie, inloggen, wachtwoordherstel, lokale accountscheiding en revisiecontrole. `index.html` koppelt de bestaande opslag en het accountvenster. De SDK is gepind op 2.119.2 via jsDelivr; offline laden van de SDK is niet gegarandeerd. Configureer in Supabase Auth de Site URL en toegestane redirect URL https://mikevotterlo.github.io/Stride/ en eigen SMTP. Behoud e-mailverificatie. Test met twee echte accounts en twee apparaten vóór brede uitrol.
