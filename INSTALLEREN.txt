@@ -1,0 +1,10 @@
+STRIDE 3.1 — installeren op je telefoon
+
+Pak het ZIP-bestand uit en publiceer de inhoud via HTTPS. Gebruik dezelfde website als bij een vorige versie.
+
+iPhone: Safari > Delen > Zet op beginscherm > Open als webapp (indien zichtbaar) > Voeg toe.
+Android: Chrome > Installeer app of gebruik het browsermenu.
+
+Maak eerst een back-up via Instellingen. Op iOS kan opslag van de beginschermapp apart zijn. Offline: planner na eerste succesvolle online opening; PDF-import kan internet vereisen. Achtergrondpush is niet toegevoegd.
+
+Excel import: upload .xls of .xlsx via Schema importeren of Tempo & gewichten > Tempotabel. Controleer de import. Verander 100% per afstand om de overige percentages automatisch te berekenen.
