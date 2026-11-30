@@ -3,7 +3,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const URL='https://mikevotterlo.github.io/Stride/';
-const loginStatus='Gesynchroniseerd';
+const expectedTitle=require('node:fs').readFileSync('index.html','utf8').match(/<title>([^<]+)<\/title>/i)[1];
 async function waitReady(page){
   await page.goto(URL,{waitUntil:'domcontentloaded',timeout:30000});
   await page.locator('[data-account-open]').waitFor({state:'visible',timeout:30000});
@@ -32,12 +32,12 @@ async function plan(page){await page.locator('[data-tab=plan]').click()}
   try{
     const c1=await browser.newContext({serviceWorkers:'block'}),a=await c1.newPage();
     await waitReady(a);
-    assert.match(await a.title(),/STRIDE 4\.1/i);
+    assert.equal(await a.title(),expectedTitle);
     await a.locator('[data-account-open]').click();
     await a.locator('[data-auth-mode=register]').click();
     assert.equal(await a.locator('[data-auth-submit]').textContent(),'Registreren');
     await a.locator('[data-auth-close]').click();
-    console.log('PASS: deployed 4.1 website and real Supabase SDK initialized.');
+    console.log('PASS: deployed STRIDE website and real Supabase SDK initialized.');
     const {STRIDE_TEST_EMAIL_A:e1,STRIDE_TEST_PASSWORD_A:p1,STRIDE_TEST_EMAIL_B:e2,STRIDE_TEST_PASSWORD_B:p2}=process.env;
     if(!e1||!p1||!e2||!p2){console.log('SKIP: authenticated live test; dedicated account secrets missing.');return}
     assert.notEqual(e1,e2,'Test accounts must be different');
