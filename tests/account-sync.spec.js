@@ -21,8 +21,8 @@ export function createClient(){
       async resetPasswordForEmail(){return {data:{},error:null}},
       async signOut(){current=null;localStorage.removeItem(storage);listener?.('SIGNED_OUT',null);return {error:null}}
     },
-    from(){return {select(){return this},eq(){return this},maybeSingle(){return request('read')}}},
-    rpc(name,args){return request('write',args)}
+    from(table){return {select(){return this},eq(){return this},maybeSingle(){return table==='stride_user_data'?request('read'):Promise.resolve({data:null,error:null})}}},
+    rpc(name,args){return name==='stride_save_snapshot'?request('write',args):Promise.resolve({data:null,error:null})}
   }
 }
 `;

@@ -12,7 +12,7 @@ window.createStrideAccount=function(A){
   const empty=()=>({paces:{cols:[],rows:[]},trainings:[],weights:[],notified:[],device:A.uid()});
   const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
   const key=()=>user?guestKey+'-account-'+user.id:guestKey;
-  function snapshot(d){return {paces:d.paces,trainings:d.trainings,weights:d.weights||[],importGroup:d.importGroup==='u20'?'u20':'general'}}
+  function snapshot(d){return {paces:d.paces,trainings:d.trainings,weights:d.weights||[],races:d.races||[],importGroup:d.importGroup==='u20'?'u20':'general'}}
   const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
   const encode=d=>JSON.stringify(canonical(snapshot(d)));
   const normalizeBase=x=>{try{return typeof x==='string'?encode(JSON.parse(x)):null}catch{return null}};
@@ -25,7 +25,7 @@ window.createStrideAccount=function(A){
   function saveLocal(){try{localStorage.setItem(key(),JSON.stringify(A.get()));meta()}catch{status('Lokale opslag vol of niet beschikbaar. Exporteer een back-up.');}}
   function use(d){const current=A.get();const safe=A.valid(d)?d:empty();A.switch({...safe,weights:safe.weights||[],notified:safe.notified||[],device:current.device||A.uid()},key());saveLocal();}
   function adopt(row){if(!A.valid(row.snapshot))throw Error('Cloudgegevens zijn ongeldig; lokale gegevens blijven behouden.');rev=Number(row.revision);known=true;base=encode(row.snapshot);remote=null;use(row.snapshot);meta();}
-  function dataExists(d){return A.valid(d)&&(d.trainings.length||d.paces.rows.length||(d.weights||[]).length)}
+  function dataExists(d){return A.valid(d)&&(d.trainings.length||d.paces.rows.length||(d.weights||[]).length||(d.races||[]).length)}
   async function fetchRow(id){const {data,error}=await client.from('stride_user_data').select('snapshot,revision').eq('user_id',id).maybeSingle();if(error)throw error;return data;}
   function conflict(row){remote=row;status('Synchronisatieconflict — open Mijn account om een versie te kiezen.');}
   function activate(session){
@@ -38,6 +38,7 @@ window.createStrideAccount=function(A){
   async function activateNow(session){
     const next=session?.user||null;
     const generation=++epoch;clearTimeout(timer);busy=false;remote=null;known=false;base=null;rev=0;block(true);
+    A.accountChanged?.(null,null);
     if(!next){const wasUser=!!user;user=null;recovery=false;if(wasUser)use(read(guestKey)||empty());else saveLocal();block(false);ui();return}
     user=next;const k=key(),cached=read(k),m=read(k+'-cloud-meta');
     if(A.valid(cached)){rev=Number.isSafeInteger(m?.rev)&&m.rev>=0?m.rev:0;base=normalizeBase(m?.base);known=m?.known===true;use(cached)}
@@ -51,13 +52,14 @@ window.createStrideAccount=function(A){
         else adopt(row);
       }else if(!A.valid(cached)){
         const guest=read(guestKey);
-        if(dataExists(guest)&&confirm('Wil je jouw bestaande gegevens op dit apparaat naar dit nieuwe account kopiëren? De gastgegevens blijven ook bewaard.'))use(guest);
+        if(!A.trainerMode?.()&&dataExists(guest)&&confirm('Wil je jouw bestaande gegevens op dit apparaat naar dit nieuwe account kopiëren? De gastgegevens blijven ook bewaard.'))use(guest);
         rev=0;base=null;known=true;meta();
       }else if(rev!==0){conflict({snapshot:snapshot(empty()),revision:0})}
       else{known=true;meta()}
       block(false);ui(remote?'Synchronisatieconflict — open Mijn account.':undefined);
       if(!remote)void sync(true);
     }catch(e){if(generation!==epoch)return;block(false);ui(A.valid(cached)?'Offline of cloud niet bereikbaar. Lokale accountkopie actief.':'Cloud niet bereikbaar. Er worden geen bestaande cloudgegevens overschreven.');}
+    finally{if(generation===epoch)A.accountChanged?.(user,client)}
   }
   async function sync(force=false){
     if(!user||loading||busy||remote||!client)return;
@@ -134,7 +136,7 @@ window.createStrideAccount=function(A){
   }
   async function finishSocialSignIn(c,session){
     const params=callbackUrl.searchParams;
-    history.replaceState(history.state,'',redirect);
+    history.replaceState(history.state,'',A.trainerMode?.()?redirect+'?trainer=1':redirect);
     try{
       if(session)return session;
       if(params.has('error')||params.has('error_code')||
@@ -151,6 +153,7 @@ window.createStrideAccount=function(A){
       sessionStorage.removeItem(oauthStorageKey+'-pending');
       sessionStorage.removeItem(oauthStorageKey+'-code-verifier');
       sessionStorage.removeItem(oauthStorageKey);
+      sessionStorage.removeItem('stride-trainer-return');
     }
   }
   async function socialSignIn(provider){
@@ -172,8 +175,10 @@ window.createStrideAccount=function(A){
       if(target.origin!==new URL(authUrl).origin||target.pathname!=='/auth/v1/authorize')throw Error('unexpected OAuth destination');
       if(!dialog.open||user||!['login','register'].includes(mode))return;
       sessionStorage.setItem(oauthStorageKey+'-pending',provider);
+      if(A.trainerMode?.())sessionStorage.setItem('stride-trainer-return','1');
+      else sessionStorage.removeItem('stride-trainer-return');
       location.assign(target.href);
-    }catch{message('Inloggen met '+name+' lukt op dit moment niet. Probeer opnieuw of gebruik je e-mailadres en wachtwoord.');}
+    }catch{message('Inloggen met Google lukt op dit moment niet. Probeer opnieuw of gebruik je e-mailadres en wachtwoord.');}
     finally{clearTimeout(timeout);oauthBusy=false;buttons.forEach(b=>b.disabled=false);submit.disabled=false;}
   }
   box.addEventListener('click',e=>{if(e.target.closest('[data-account-open]'))show(recovery?'password':'login');if(e.target.closest('[data-account-sync]')){if(remote)show();else void sync(true)}});
@@ -196,7 +201,7 @@ window.createStrideAccount=function(A){
     e.preventDefault();e.stopPropagation();const form=e.currentTarget,button=form.querySelector('[data-auth-submit]');if(button.disabled||oauthBusy)return;button.disabled=true;message('Even bezig…');
     try{
       const action=mode,email=form.elements.email.value.trim(),password=form.elements.password.value,c=await loadClient();let result;
-      if(action==='register'){result=await c.auth.signUp({email,password,options:{emailRedirectTo:redirect}});if(result.error)throw result.error;if(!result.data.session){message('Controleer je inbox en bevestig je e-mailadres. Daarna kun je inloggen.');return}}
+      if(action==='register'){result=await c.auth.signUp({email,password,options:{emailRedirectTo:redirect}});if(result.error)throw result.error;if(!result.data.session){message(A.trainerMode?.()?'Bevestig je e-mailadres. Open daarna de trainersomgeving opnieuw om je trainersaccount te activeren.':'Controleer je inbox en bevestig je e-mailadres. Daarna kun je inloggen.');return}}
       else if(action==='reset'){result=await c.auth.resetPasswordForEmail(email,{redirectTo:redirect});if(result.error)throw result.error;message('Als het account bestaat, ontvang je een herstelmail.');return}
       else if(action==='password'){result=await c.auth.updateUser({password});if(result.error)throw result.error;recovery=false;message('Wachtwoord gewijzigd.');dialog.close();return}
       else{result=await c.auth.signInWithPassword({email,password});if(result.error)throw result.error}
@@ -224,5 +229,5 @@ window.createStrideAccount=function(A){
     setInterval(()=>{if(document.visibilityState==='visible')void sync()},20000);
     window.addEventListener('online',()=>void sync());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void sync()});
   }
-  return {start,changed,isLoading:()=>loading};
+  return {start,changed,show,isLoading:()=>loading};
 };
