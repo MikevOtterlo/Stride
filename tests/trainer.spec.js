@@ -198,3 +198,21 @@ test('new views fit narrow phones, tablets and desktop in dark system mode', asy
   }
   expect(errors).toEqual([]);
 });
+
+test('planned races remain visible and can be completed without duplicates',async ({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('stride-online-v1',JSON.stringify({
+    paces:{cols:[],rows:[]},weights:[],trainings:[
+      {id:'old-race',name:'Bestaande indoorwedstrijd',date:'2027-01-21',start:'17:00',duration:90,type:'Wedstrijd',sets:[]},
+      {id:'old-outdoor',name:'Bestaande outdoorwedstrijd',date:'2027-01-22',start:'17:00',duration:90,type:'Wedstrijd',sets:[{distance:400,reps:1}]}
+    ]
+  })));
+  await setup(page,()=>({data:null}),null);
+  await page.locator('[data-tab=race]').click();
+  await expect(page.getByText('Onderdeel nog niet ingevuld')).toBeVisible();
+  await expect(page.getByText('400 m',{exact:true})).toBeVisible();
+  await page.locator('[data-team-meet="training:old-race"]').click();
+  await page.locator('[data-team-form=meet] [name=event]').fill('60 m');
+  await page.locator('[data-team-form=meet]').getByRole('button',{name:'Opslaan'}).click();
+  await expect(page.getByText('Bestaande indoorwedstrijd',{exact:true})).toHaveCount(1);
+  await expect(page.getByText('60 m',{exact:true})).toBeVisible();
+});

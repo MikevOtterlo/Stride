@@ -72,6 +72,20 @@ try {
 let team,core,publishing=false;
 let tab=trainerMode?'team':'today',selected=today(),editSets=[],editId=null,logId=null,server=false,sw=null;const save=()=>{try{let prior=localStorage.getItem(KEY),next=JSON.stringify(db);if(prior&&prior!==next){try{if(validBackup(JSON.parse(prior)))localStorage.setItem(KEY+'-recovery',prior)}catch{}}localStorage.setItem(KEY,next)}catch{alert('Opslaan in deze browser is niet mogelijk. Maak een back-up.')}syncPush();cloud?.changed()};const getT=id=>db.trainings.find(t=>t.id===id);const target=s=>{if(s.kind==='minutes')return '';if(s.manual?.trim())return s.manual.trim();let r=db.paces.rows.find(r=>Number(r.distance)===Number(s.distance));if(/^\d+(?:\.\d+)?–\d+(?:\.\d+)?%$/.test(s.pace)){let [lo,hi]=s.pace.replace('%','').split('–');let a=r?.values?.[hi+'%'],b=r?.values?.[lo+'%'];return a&&b?a+'–'+b:''}return r?.values?.[s.pace]||''};const setName=s=>`${s.reps} × ${s.distance} ${s.kind==='minutes'?'min':'m'}`;const targetNote=s=>s.kind==='minutes'?'Op gevoel':target(s)?'per herhaling':s.pace?'Afstand/tempo ontbreekt in tabel':'geen streeftijd';const strengthRows=t=>(t.strength||[]).map(s=>`<div class="set"><div><strong>${esc(s.name)}</strong><small>${esc(s.notes)}</small></div><strong class="right">${esc(s.sets)}</strong></div>`).join('');const parseTime=s=>{let v=String(s).trim().replace(',','.');if(!v)return NaN;let parts=v.split(':');if(parts.length===1)return /^\d+(\.\d+)?$/.test(v)?(Number(v)>0&&Number.isFinite(Number(v))?Number(v):NaN):NaN;if(parts.length===2&&/^\d+$/.test(parts[0])&&/^\d+(\.\d+)?$/.test(parts[1])&&Number(parts[1])<60){let n=Number(parts[0])*60+Number(parts[1]);return n>0&&Number.isFinite(n)?n:NaN}return NaN};const showTime=s=>{if(typeof s==='string'&&s.includes('–'))return s.split('–').map(showTime).join(' – ');let n=parseTime(s);if(!Number.isFinite(n))return s||'—';n=Math.round(n*100)/100;let mins=Math.floor(n/60),sec=n%60;let v=Number(sec.toFixed(2)).toString().replace('.',',');return mins?`${mins}:${sec<10?'0':''}${v}`:`${v} s`};const schedule=t=>t.start?new Date(`${t.date}T${t.start}`).getTime()+(Number(t.duration)||0)*60000+(Number(t.delay)||0)*60000:NaN;const sortTs=ts=>[...ts].sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));const trainingCard=t=>`<article class="card"><div class="row between"><span class="tag">${esc(t.type)}</span><span class="muted">${t.start?esc(t.start)+' · '+esc(t.duration)+' min':'Tijd nog instellen'}</span></div><h2 style="margin-top:9px">${esc(t.name)}</h2>${t.variants?`<p class="variant-indicator">${t.variant==='u20'?'U18/U20':'Algemene'} variant · De onderdelen hieronder zijn leidend; originele coachtekst kan beide varianten bevatten.</p>`:''}${t.notes?`<p style="white-space:pre-wrap">${esc(t.notes)}</p>`:''}${t.sets.map((s,i)=>`<div class="set"><div><strong>${esc(setName(s))}</strong><small>${s.label?esc(s.label)+' · ':''}${esc(s.pace||'Op gevoel')}${s.rest?' · Rust '+esc(s.rest):''}</small></div><div class="right"><div class="time">${esc(showTime(target(s)))}</div><small>${esc(targetNote(s))}</small></div></div>`).join('')}${strengthRows(t)}${t.strength?.length?`<button class="small" data-log="${esc(t.id)}">Gewichten registreren</button>`:''}<div class="row between" style="margin-top:14px"><button class="small" data-edit="${esc(t.id)}">Bewerken</button><button class="${t.log?'':'primary'}" data-log="${esc(t.id)}">${t.log?'✓ Resultaten bekijken':'Training afronden'}</button></div></article>`;
 function validTime(v){if(typeof v!=='string'&&typeof v!=='number')return false;let s=String(v).trim().replace(',','.');if(!s)return true;if(/^\d+(?:\.\d+)?$/.test(s))return Number.isFinite(+s)&&+s>0;let m=s.match(/^(\d+):(\d+(?:\.\d+)?)$/);return !!m&&+m[2]<60&&Number.isFinite(+m[1]*60+ +m[2])&&+m[1]*60+ +m[2]>0}
+function calendarRaces() {
+  const planned = db.trainings.filter(t=>t.type==='Wedstrijd');
+  const ids = new Set(planned.map(t=>'training:'+t.id));
+  const saved = (db.races||[]).map(meet=>ids.has(meet.id)?{...meet,fromPlanning:true}:meet);
+  const known = new Set(saved.map(meet=>meet.id));
+  for (const t of planned) {
+    const id = 'training:'+t.id;
+    if (known.has(id)) continue;
+    const event = [...new Set(t.sets.filter(s=>s.kind!=='minutes').map(s=>s.distance+' m'))].join(' / ');
+    saved.push({id,date:t.date,name:(t.name.trim()||'Wedstrijd').slice(0,120),time:t.start,place:'',
+      event:event.slice(0,120)||'Onderdeel nog niet ingevuld',fromPlanning:true,missingEvent:!event});
+  }
+  return saved;
+}
 function validMeet(meet) {
   return !!meet && typeof meet.id==='string' && !!meet.id && typeof meet.date==='string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(meet.date) && !isNaN(dayObj(meet.date)) && dateKey(dayObj(meet.date))===meet.date &&
@@ -282,7 +296,7 @@ if(window.createStrideCore)core=window.createStrideCore({escape:esc,currentKey:(
 if(window.createStrideTeam)team=window.createStrideTeam({
   escape:esc,fmtDate,dayObj,dateKey,today,showTime,uid,validMeet,
   tab:()=>tab,trainerMode:()=>trainerMode,openTrainer,openAccount:mode=>cloud?.show(mode),go:changeTab,
-  races:()=>db.races||[],
+  races:()=>db.races||[],calendarRaces,
   saveRaces:races=>{
     const next={...db,races};
     if(!validBackup(next)||new Blob([JSON.stringify(next)]).size>2097152){

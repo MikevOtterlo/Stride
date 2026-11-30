@@ -172,7 +172,7 @@ window.createStrideTeam = function createTeam(A) {
     const [year, number] = month.split('-').map(Number);
     const base = dayObj(month + '-01');
     const title = base.toLocaleDateString('nl-NL', {month:'long',year:'numeric'});
-    const events = (trainer ? meets : A.races()).filter(meet => meet.date.startsWith(month))
+    const events = (trainer ? meets : A.calendarRaces()).filter(meet => meet.date.startsWith(month))
       .sort((a,b) => a.date.localeCompare(b.date) || (a.time||'99:99').localeCompare(b.time||'99:99') || a.name.localeCompare(b.name));
     const totals = new Map();
     for (const meet of events) totals.set(meet.date, (totals.get(meet.date) || 0) + 1);
@@ -206,7 +206,7 @@ window.createStrideTeam = function createTeam(A) {
       <div class="grid"><label>Datum<input name="date" type="date" value="${esc(meet.date)}" required></label><label>Starttijd (optioneel)<input name="time" type="time" value="${esc(meet.time)}"></label></div>
       <div class="grid"><label>Onderdeel<input name="event" value="${esc(meet.event)}" maxlength="120" placeholder="Bijv. 400 m" required></label><label>Plaats (optioneel)<input name="place" value="${esc(meet.place)}" maxlength="120"></label></div>
       <div class="row"><button class="primary" type="submit">Opslaan</button><button type="button" data-team-action="cancel">Annuleren</button>
-      ${meet.id?'<button type="button" data-team-action="delete">Verwijderen</button>':''}</div></form></div>`;
+      ${meet.id&&!meet.fromPlanning?'<button type="button" data-team-action="delete">Verwijderen</button>':''}</div></form></div>`;
   }
 
   function draw(force = false) {
@@ -336,7 +336,8 @@ window.createStrideTeam = function createTeam(A) {
       document.querySelector(teamMonth ? `[data-team-month="${teamMonth}"]` : `[data-team-day="${teamDay}"]`)?.focus();
     }
     if (teamMeet && !A.trainerMode()) {
-      edit = A.races().find(meet => meet.id === teamMeet);
+      edit = A.calendarRaces().find(meet => meet.id === teamMeet);
+      if (edit?.missingEvent) edit = {...edit,event:''};
       draw(true);
       document.querySelector('[data-team-form="meet"] [name="name"]')?.focus();
     }
