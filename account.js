@@ -2,12 +2,15 @@
 window.createStrideAccount=function(A){
   const guestKey='stride-online-v1', redirect='https://mikevotterlo.github.io/Stride/';
   const box=document.getElementById('accountBar'), dialog=document.getElementById('accountDialog');
-  let client=null,user=null,rev=0,base=null,known=false,remote=null,busy=false,loading=true,epoch=0,timer=null,mode='login',recovery=false;
+  let client=null,clientPromise=null,user=null,rev=0,base=null,known=false,remote=null,busy=false,loading=true,epoch=0,timer=null,mode='login',recovery=false,activation=null;
   const empty=()=>({paces:{cols:[],rows:[]},trainings:[],weights:[],notified:[],device:A.uid()});
   const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
   const key=()=>user?guestKey+'-account-'+user.id:guestKey;
   function snapshot(d){return {paces:d.paces,trainings:d.trainings,weights:d.weights||[],importGroup:d.importGroup==='u20'?'u20':'general'}}
-  const json=()=>JSON.stringify(snapshot(A.get()));
+  const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+  const encode=d=>JSON.stringify(canonical(snapshot(d)));
+  const normalizeBase=x=>{try{return typeof x==='string'?encode(JSON.parse(x)):null}catch{return null}};
+  const json=()=>encode(A.get());
   const dirty=()=>!!user&&json()!==base;
   const meta=()=>{try{localStorage.setItem(key()+'-cloud-meta',JSON.stringify({rev,base,known}))}catch{}};
   function status(msg){box.querySelector('[data-account-status]').textContent=msg}
@@ -15,17 +18,23 @@ window.createStrideAccount=function(A){
   function block(v){loading=v;document.querySelector('main').inert=v;document.getElementById('newTop').disabled=v;box.querySelector('[data-account-open]').disabled=v;box.querySelector('[data-account-sync]').disabled=v}
   function saveLocal(){try{localStorage.setItem(key(),JSON.stringify(A.get()));meta()}catch{status('Lokale opslag vol of niet beschikbaar. Exporteer een back-up.');}}
   function use(d){const current=A.get();const safe=A.valid(d)?d:empty();A.switch({...safe,weights:safe.weights||[],notified:safe.notified||[],device:current.device||A.uid()},key());saveLocal();}
-  function adopt(row){if(!A.valid(row.snapshot))throw Error('Cloudgegevens zijn ongeldig; lokale gegevens blijven behouden.');rev=Number(row.revision);known=true;base=JSON.stringify(snapshot(row.snapshot));remote=null;use(row.snapshot);meta();}
+  function adopt(row){if(!A.valid(row.snapshot))throw Error('Cloudgegevens zijn ongeldig; lokale gegevens blijven behouden.');rev=Number(row.revision);known=true;base=encode(row.snapshot);remote=null;use(row.snapshot);meta();}
   function dataExists(d){return A.valid(d)&&(d.trainings.length||d.paces.rows.length||(d.weights||[]).length)}
   async function fetchRow(id){const {data,error}=await client.from('stride_user_data').select('snapshot,revision').eq('user_id',id).maybeSingle();if(error)throw error;return data;}
   function conflict(row){remote=row;status('Synchronisatieconflict — open Mijn account om een versie te kiezen.');}
-  async function activate(session){
+  function activate(session){
+    const id=session?.user?.id||null;
+    if(activation&&activation.id===id)return activation.promise;
+    if(!loading&&(user?.id||null)===id)return Promise.resolve();
+    const task={id,promise:null};activation=task;
+    task.promise=activateNow(session).finally(()=>{if(activation===task)activation=null});return task.promise;
+  }
+  async function activateNow(session){
     const next=session?.user||null;
-    if(next?.id===user?.id&&(!loading||user)){return}
     const generation=++epoch;clearTimeout(timer);busy=false;remote=null;known=false;base=null;rev=0;block(true);
-    if(!next){const wasUser=!!user;user=null;if(wasUser)use(read(guestKey)||empty());else saveLocal();block(false);ui();return}
+    if(!next){const wasUser=!!user;user=null;recovery=false;if(wasUser)use(read(guestKey)||empty());else saveLocal();block(false);ui();return}
     user=next;const k=key(),cached=read(k),m=read(k+'-cloud-meta');
-    if(A.valid(cached)){rev=Number.isSafeInteger(m?.rev)&&m.rev>=0?m.rev:0;base=typeof m?.base==='string'?m.base:null;known=m?.known===true;use(cached)}
+    if(A.valid(cached)){rev=Number.isSafeInteger(m?.rev)&&m.rev>=0?m.rev:0;base=normalizeBase(m?.base);known=m?.known===true;use(cached)}
     else use(empty());
     try{
       const row=await fetchRow(next.id);if(generation!==epoch)return;
@@ -51,7 +60,7 @@ window.createStrideAccount=function(A){
       if(!navigator.onLine){status('Offline — wijzigingen blijven lokaal.');return}
       if(!known){
         const row=await fetchRow(id);if(generation!==epoch)return;
-        if(row){if(dirty()&&json()!==JSON.stringify(snapshot(empty()))) {conflict(row);return}adopt(row)}
+        if(row){if(dirty()&&json()!==encode(empty())) {conflict(row);return}adopt(row)}
         else{known=true;rev=0;meta()}
       }
       if(dirty()){
@@ -96,15 +105,16 @@ window.createStrideAccount=function(A){
   async function resolve(useRemote){
     if(!remote||busy)return;
     const row=remote;if(!confirm(useRemote?'Cloudversie gebruiken? Lokale wijzigingen worden vervangen. Exporteer ze eerst als je ze wilt bewaren.':'Deze apparaatversie opslaan in de cloud en de andere versie vervangen?'))return;
-    if(useRemote){adopt(row);ui();show();return}
-    rev=Number(row.revision);base=JSON.stringify(snapshot(row.snapshot));known=true;remote=null;meta();show();await sync(true);
+    if(useRemote){if(!A.valid(row.snapshot)){message('Ongeldige cloudversie; exporteer je lokale back-up.');return}if(row.revision===0){rev=0;base=null;known=true;remote=null;use(row.snapshot);meta();ui();show();await sync(true);return}adopt(row);ui();show();return}
+    rev=Number(row.revision);base=encode(row.snapshot);known=true;remote=null;meta();show();await sync(true);
   }
   async function loadClient(){
     if(client)return client;
-    const lib=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm');
+    if(clientPromise)return clientPromise;
+    clientPromise=(async()=>{const lib=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm');
     client=lib.createClient('https://troeznmuccuxvvnnhhtw.supabase.co','sb_publishable_sSfTdY1kiidXgnT_bn6hUA_fgX63nfd',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'stride-supabase-auth-v1'}});
-    client.auth.onAuthStateChange((event,session)=>{setTimeout(async()=>{if(event==='PASSWORD_RECOVERY'){recovery=true;await activate(session);show('password')}else if(event==='SIGNED_OUT'||event==='SIGNED_IN'||event==='INITIAL_SESSION'){await activate(session)}},0)});
-    return client;
+    client.auth.onAuthStateChange((event,session)=>{setTimeout(async()=>{if(event==='PASSWORD_RECOVERY'){recovery=true;await activate(session);if(recovery&&user)show('password')}else if(event==='SIGNED_OUT'||event==='SIGNED_IN'||event==='INITIAL_SESSION'){await activate(session)}},0)});
+    return client;})();try{return await clientPromise}finally{clientPromise=null}
   }
   box.addEventListener('click',e=>{if(e.target.closest('[data-account-open]'))show(recovery?'password':'login');if(e.target.closest('[data-account-sync]')){if(remote)show();else void sync(true)}});
   dialog.addEventListener('click',async e=>{
@@ -118,16 +128,16 @@ window.createStrideAccount=function(A){
       if(busy||loading){message('Synchronisatie is bezig. Probeer opnieuw.');return}
       if(dirty()&&!remote)await sync(true);
       if(dirty()&&!confirm('Er zijn niet-gesynchroniseerde wijzigingen. Je lokale accountkopie blijft bewaard. Toch uitloggen?'))return;
-      try{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await activate(null);dialog.close()}catch{message('Uitloggen mislukt. Probeer opnieuw.')}
+      try{const oldKey=key(),pending=dirty();const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await activate(null);if(!pending){try{for(const suffix of ['', '-recovery','-damaged','-cloud-meta'])localStorage.removeItem(oldKey+suffix)}catch{}}dialog.close()}catch{message('Uitloggen mislukt. Probeer opnieuw.')}
     }
   });
   dialog.querySelector('[data-auth-form]').addEventListener('submit',async e=>{
     e.preventDefault();e.stopPropagation();const form=e.currentTarget,button=form.querySelector('[data-auth-submit]');if(button.disabled)return;button.disabled=true;message('Even bezig…');
     try{
-      const c=await loadClient(),email=form.elements.email.value.trim(),password=form.elements.password.value;let result;
-      if(mode==='register'){result=await c.auth.signUp({email,password,options:{emailRedirectTo:redirect}});if(result.error)throw result.error;if(!result.data.session){message('Controleer je inbox en bevestig je e-mailadres. Daarna kun je inloggen.');return}}
-      else if(mode==='reset'){result=await c.auth.resetPasswordForEmail(email,{redirectTo:redirect});if(result.error)throw result.error;message('Als het account bestaat, ontvang je een herstelmail.');return}
-      else if(mode==='password'){result=await c.auth.updateUser({password});if(result.error)throw result.error;recovery=false;message('Wachtwoord gewijzigd.');dialog.close();return}
+      const action=mode,email=form.elements.email.value.trim(),password=form.elements.password.value,c=await loadClient();let result;
+      if(action==='register'){result=await c.auth.signUp({email,password,options:{emailRedirectTo:redirect}});if(result.error)throw result.error;if(!result.data.session){message('Controleer je inbox en bevestig je e-mailadres. Daarna kun je inloggen.');return}}
+      else if(action==='reset'){result=await c.auth.resetPasswordForEmail(email,{redirectTo:redirect});if(result.error)throw result.error;message('Als het account bestaat, ontvang je een herstelmail.');return}
+      else if(action==='password'){result=await c.auth.updateUser({password});if(result.error)throw result.error;recovery=false;message('Wachtwoord gewijzigd.');dialog.close();return}
       else{result=await c.auth.signInWithPassword({email,password});if(result.error)throw result.error}
       if(result.data.session)await activate(result.data.session);dialog.close();
     }catch(err){message('Niet gelukt: '+(err?.message||'Controleer je internetverbinding en gegevens.'))}
