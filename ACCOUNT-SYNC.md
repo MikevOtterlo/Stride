@@ -1,5 +1,5 @@
-# STRIDE 4.0 — account- en synchronisatieplan (voorbereiding)
-Status: database en frontend gekoppeld aan het STRIDE Supabase-project. Broncode van 4.0 gepubliceerd op main. Openbare registratie vereist bevestigingsmailconfiguratie; echte end-to-endtests nog open.
+# STRIDE 4.1 — account- en synchronisatieplan
+Status: database en frontend gekoppeld aan het STRIDE Supabase-project. Broncode 4.1 is gepubliceerd. Openbare registratie vereist bevestigingsmailconfiguratie. Geïsoleerde Auth-integratietests worden automatisch uitgevoerd via GitHub Actions.
 
 ## Configuratie
 1. Gebruik een apart Supabase-project, bij voorkeur in een EU-regio.
@@ -26,7 +26,16 @@ Status: database en frontend gekoppeld aan het STRIDE Supabase-project. Broncode
 - Mobiele PWA, oude cache, back-upexport en accountverwijdering getest.
 - Privacyverklaring en bewaartermijnen vastleggen vóór bredere uitrol.
 
-De database-migratie is nog niet uitgevoerd of tegen een echte Supabase-database getest.
+De database-migraties 001 en 002 zijn toegepast op het echte STRIDE-project; eigendom en revisiecontrole zijn afzonderlijk getest met tijdelijke SQL-identiteiten.
 
 ## Implementatie 4.0
-`account.js` verzorgt registratie, inloggen, wachtwoordherstel, lokale accountscheiding en revisiecontrole. `index.html` koppelt de bestaande opslag en het accountvenster. De SDK is gepind op 2.119.2 via jsDelivr; offline laden van de SDK is niet gegarandeerd. Configureer in Supabase Auth de Site URL en toegestane redirect URL https://mikevotterlo.github.io/Stride/ en eigen SMTP. Behoud e-mailverificatie. Test met twee echte accounts en twee apparaten vóór brede uitrol.
+`account.js` verzorgt registratie, inloggen, wachtwoordherstel, lokale accountscheiding en revisiecontrole. `index.html` koppelt de bestaande opslag en het accountvenster. De SDK is gepind op 2.119.2 via jsDelivr; offline laden van de SDK is niet gegarandeerd. Configureer in Supabase Auth de Site URL en toegestane redirect URL https://mikevotterlo.github.io/Stride/ en eigen SMTP. Behoud e-mailverificatie. Test ook de uiteindelijke openbare e-mailbezorging vóór brede uitrol.
+
+## Automatische integratietests zonder permanente testaccounts
+- Workflow: `.github/workflows/auth-integration.yml`.
+- GitHub Actions start een tijdelijke lokale Supabase-stack, past de bestaande migraties toe en gebruikt een echte Auth API en PostgREST.
+- De test maakt een registratie aan, haalt de bevestigingsmail uit lokale Mailpit op, bevestigt het account en maakt een tweede account via de Auth Admin API. Wachtwoorden worden per run willekeurig gegenereerd. Het admin-geheim blijft uitsluitend in de tijdelijke runner.
+- De test controleert in afzonderlijke Chromium-sessies inloggen, synchronisatie in twee richtingen, uitloggen, anonieme toegang, RLS en verouderde revisies. Na afloop wordt de lokale stack weggegooid.
+- Er zijn voor deze automatische tests geen GitHub Secrets en geen permanente productie-testaccounts nodig. De optionele handmatige live-check met aparte productie-testaccounts blijft beschikbaar, maar is niet noodzakelijk voor de lokale integratietests.
+- `scripts/check-live.cjs` controleert daarnaast de gepubliceerde website en de echte openbare Auth/REST-endpoints zonder productiegegevens te wijzigen. Het bevestigt niet dat een externe SMTP-provider e-mail aflevert.
+- De echte productie-Site URL, redirect-allowlist en SMTP moeten nog in het Supabase-dashboard worden gecontroleerd/geconfigureerd. Wijzig hiervoor geen beveiligingsinstellingen om e-mailverificatie te omzeilen.
