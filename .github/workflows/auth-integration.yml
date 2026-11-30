@@ -1,0 +1,102 @@
+name: STRIDE real Auth and sync tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'account.js'
+      - 'supabase/migrations/**'
+      - 'scripts/check-auth-integration.cjs'
+      - '.github/workflows/auth-integration.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'account.js'
+      - 'supabase/migrations/**'
+      - 'scripts/check-auth-integration.cjs'
+      - '.github/workflows/auth-integration.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stride-auth-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v3.2.0
+        with:
+          version: '2.122.1'
+      - name: Install browser tests
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Prepare disposable local Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stride-local-supabase"
+          mkdir -p "$root"
+          cd "$root"
+          supabase init
+          mkdir -p supabase/migrations
+          i=0
+          for file in "$GITHUB_WORKSPACE"/supabase/migrations/*.sql; do
+            i=$((i+1))
+            stamp=$(printf '20260101%06d' "$i")
+            cp "$file" "supabase/migrations/${stamp}_$(basename "$file")"
+          done
+          python3 - <<'PY'
+          import pathlib,re,tomllib
+          p=pathlib.Path("supabase/config.toml")
+          s=p.read_text()
+          def set_field(text,section,key,value):
+              match=re.search(r"(?m)^\["+re.escape(section)+r"\]\s*\n",text)
+              if not match:
+                  return text+"\n["+section+"]\n"+key+" = "+value+"\n"
+              end=re.search(r"(?m)^\[",text[match.end():])
+              end=match.end()+end.start() if end else len(text)
+              block=text[match.end():end]
+              pattern=r"(?m)^"+re.escape(key)+r"\s*=.*$"
+              if re.search(pattern,block):
+                  block=re.sub(pattern,key+" = "+value,block)
+              else:
+                  block=key+" = "+value+"\n"+block
+              return text[:match.end()]+block+text[end:]
+          s=set_field(s,"auth","site_url",'"http://127.0.0.1:4173/"')
+          s=set_field(s,"auth","additional_redirect_urls",'["http://127.0.0.1:4173/"]')
+          s=set_field(s,"auth.email","enable_confirmations","true")
+          s=set_field(s,"auth.email","enable_signup","true")
+          d=tomllib.loads(s)
+          assert d["auth"]["email"]["enable_confirmations"] is True
+          p.write_text(s)
+          PY
+          # Never link this stack to a remote project.
+          supabase start
+          umask 077
+          supabase status -o json > "$RUNNER_TEMP/stride-local-status.json"
+          echo "STRIDE_LOCAL_STATUS=$RUNNER_TEMP/stride-local-status.json" >> "$GITHUB_ENV"
+      - name: Real signup, email confirmation, sign-in and sync
+        run: node scripts/check-auth-integration.cjs
+      - name: Stop and discard temporary backend
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/stride-local-supabase/supabase/config.toml" ]; then
+            cd "$RUNNER_TEMP/stride-local-supabase"
+            supabase stop --no-backup
+          fi
+          rm -f "$RUNNER_TEMP/stride-local-status.json"
