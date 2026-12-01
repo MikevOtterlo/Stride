@@ -128,9 +128,10 @@
     const duration = 32000;
     // Deze reeksen bevatten de volledige bewegingscyclus, inclusief de wissel van kant.
     const cyclic = new Set([0,3,7,8,9,10,19,23,24,25,26,27,28,30,31,32,34,41,51]);
-    let dialog, frame = null, speaking;
+    let dialog, frame = null, deadline, speaking;
     function stop() {
       cancelAnimationFrame(frame);
+      clearTimeout(deadline);
       frame = null;
       if (speaking) window.speechSynthesis?.cancel();
       speaking = null;
@@ -288,11 +289,14 @@
             const voices = speech.getVoices();
             const voice = voices.find(item => item.lang.replace('_','-').toLowerCase() === 'nl-nl')
               || voices.find(item => /^nl(?:[-_]|$)/i.test(item.lang));
-            if (voice || !voices.length) {
+            if (voice) {
               speaking = new SpeechSynthesisUtterance(setup + ' ' + movement);
               speaking.lang = 'nl-NL';
-              if (voice) speaking.voice = voice;
+              speaking.voice = voice;
               speaking.rate = 0.87;
+              speaking.onstart = event => {
+                if (speaking === event.utterance) status.textContent = 'Animatie en Nederlandse spraak spelen.';
+              };
               speaking.onerror = event => {
                 if (speaking === event.utterance) {
                   voiceError = true;
@@ -304,16 +308,14 @@
           } else voiceError = true;
           if (voiceError) status.textContent = noVoice;
           play.textContent = 'Stop animatie';
-          let start;
+          const start = performance.now();
+          deadline = setTimeout(() => {
+            reset();
+            status.textContent = voiceError ? noVoice : 'Animatie afgelopen.';
+          }, duration);
           function tick(now) {
             if (!panel.open || !panel.isConnected) { stop(); return; }
-            start ??= now;
             const time = now - start;
-            if (time >= duration) {
-              reset();
-              status.textContent = voiceError ? noVoice : 'Animatie afgelopen.';
-              return;
-            }
             // Houd eerst de uitgangshouding vast en herhaal daarna de bewegingscyclus.
             const span = Math.max(0, time - 6000) / 1400;
             const forward = cyclic.has(Number(select.value));
