@@ -151,7 +151,6 @@ test('strength days follow the selected variant and can be restored in the plann
 
   await page.locator('[data-tab=scheduleImport]').click();
   await page.locator('[data-variant=general]').click();
-  await page.locator('[data-switch-planning]').click();
   expect(await saved()).toEqual(expect.arrayContaining([
     ['Krachttraining A','2040-01-03','general'],['Krachttraining B','2040-01-06','general']
   ]));

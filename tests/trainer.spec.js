@@ -310,3 +310,37 @@ test('trainer keeps both source strength days and U18/U20 athletes receive Frida
   await expect(athlete.getByRole('heading',{name:'Kracht B'})).toBeVisible();
   await expect(athlete.getByText('donderdag 14 januari',{exact:true})).toBeVisible();
 });
+
+test('choosing U18/U20 updates an existing signed-in plan immediately',async ({page})=>{
+  const backend=mockBackend();
+  const training=(id,name,date,log=null)=>({
+    id,name,date,type:'Kracht',start:'',duration:60,sets:[],strength:[],log
+  });
+  backend('athlete','stride_save_snapshot','rpc',{p_snapshot:{
+    paces:{cols:[],rows:[]},weights:[],importGroup:'u20',trainings:[
+      training('tue','Kracht dinsdag','2027-01-12'),
+      training('fri','Kracht vrijdag','2027-01-15'),
+      training('logged','Afgeronde krachttraining','2027-01-05',{feeling:'Goed',times:[]})
+    ]
+  }});
+  await setup(page,backend,'athlete');
+  await page.locator('[data-tab=scheduleImport]').click();
+  const youth=page.locator('[data-variant=u20]');
+  await expect(youth).toHaveAttribute('aria-pressed','true');
+  await youth.click();
+  await expect(page.locator('#variantStatus')).toContainText('Planning aangepast naar U18/U20');
+  await page.locator('[data-tab=plan]').click();
+  await expect(page.getByRole('heading',{name:'Kracht dinsdag'})).toHaveCount(0);
+  await expect(page.getByText('donderdag 14 januari',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Afgeronde krachttraining'})).toBeVisible();
+  await expect.poll(()=>backend('athlete','stride_user_data','read').data.snapshot.trainings.find(t=>t.id==='fri').date).toBe('2027-01-14');
+
+  await page.reload();
+  await page.locator('[data-tab=plan]').click();
+  await expect(page.getByText('donderdag 14 januari',{exact:true})).toBeVisible();
+  await page.locator('[data-tab=scheduleImport]').click();
+  await page.locator('[data-variant=general]').click();
+  await page.locator('[data-tab=plan]').click();
+  await expect(page.getByRole('heading',{name:'Kracht dinsdag'})).toBeVisible();
+  await expect(page.getByText('vrijdag 15 januari',{exact:true})).toBeVisible();
+});
