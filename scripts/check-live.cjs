@@ -72,6 +72,11 @@ async function plan(page){await page.locator('[data-tab=plan]').click()}
     assert.equal(await a.locator('[data-core-time]').textContent(),'00:40');
     await a.locator('[data-tab=race]').click();
     assert.equal(await a.locator('.meet-grid').isVisible(),true);
+    await a.locator('[data-tab=settings]').click();
+    await a.locator('#view [data-install-app]').click();
+    const installHelp=a.locator('#installDialog');
+    await installHelp.getByRole('button',{name:'Terug'}).click();
+    await installHelp.waitFor({state:'hidden',timeout:5000});
     const trainer=await c1.newPage();
     await waitReady(trainer,URL+'?trainer=1');
     assert.equal(await trainer.title(),'STRIDE Trainer');

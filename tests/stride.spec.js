@@ -102,3 +102,26 @@ test('weight records retain best repetitions and estimate 1RM',async ({page})=>{
   const records=await page.evaluate(()=>JSON.parse(localStorage.getItem('stride-online-v1')).weights);
   expect(records.filter(x=>x.exercise==='Box squat')).toHaveLength(2);
 });
+
+test('installation help closes when STRIDE is already open as an app', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', {value:true}));
+  await page.reload();
+  await expect(page.locator('[data-account-open]')).toBeEnabled();
+  await page.locator('[data-tab=settings]').click();
+  const install = page.locator('#view [data-install-app]');
+  const dialog = page.locator('#installDialog');
+  const currentUrl = page.url();
+
+  await install.click();
+  await expect(dialog).toContainText('STRIDE is al geopend als app op je beginscherm.');
+  await dialog.getByRole('button').click();
+  await expect(dialog).toBeHidden({timeout:1500});
+  expect(page.url()).toBe(currentUrl);
+
+  await install.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.locator('[data-tab=today]').click();
+  await expect(page.locator('[data-tab=today]')).toHaveClass(/active/);
+});
