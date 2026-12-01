@@ -19,6 +19,13 @@ function mockBackend() {
       profiles.set(key,{name:body.p_name,pairing_code:'6158938BAFD4451387E5488D4FD7DF12'});
       return {data:null};
     }
+    if (table === 'stride_disable_coach') {
+      if ([...links.values()].some(row=>row.coach===key)||schedules.some(row=>row.coach===key)) {
+        return {error:{message:'Je trainersrol heeft gekoppelde atleten of gepubliceerde schema’s.'}};
+      }
+      profiles.delete(key);
+      return {data:null};
+    }
     if (table === 'stride_join_coach') {
       const trainer=[...profiles].find(([name,profile])=>profile.pairing_code===body.p_code.replaceAll('-',''));
       if (!trainer) return {error:{message:'Deze koppelcode is ongeldig.'}};
@@ -139,6 +146,18 @@ test('trainer activation, publication, two linked athletes, feedback and team ca
   await page.locator('[data-team-day="2027-01-20"]').click();
   await expect(page.getByRole('button',{name:'Hele maand'})).toBeVisible();
 
+  await page.getByRole('link',{name:'Naar atletenapp'}).click();
+  await expect(page.locator('[data-tab=core]')).toBeVisible();
+  await page.locator('[data-tab=team]').click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Trainersrol uitzetten'}).click();
+  await expect(page.getByRole('status').filter({hasText:'Je trainersrol heeft gekoppelde atleten of gepubliceerde schema’s.'})).toBeVisible();
+  await page.getByRole('link',{name:'Naar trainersapp'}).click();
+  await expect(page.locator('#stride-code')).toHaveValue(code);
+  await page.locator('[data-tab=race]').click();
+  await expect(page.getByText('Atleet Eén · 400 m')).toBeVisible();
+  await expect(page.getByText('Atleet Twee · 800 m')).toBeVisible();
+
   await athlete.locator('[data-tab=team]').click();
   await expect(athlete.getByRole('heading',{name:'Trainer Test'})).toBeVisible();
   athlete.once('dialog',dialog=>dialog.accept());
@@ -215,4 +234,45 @@ test('planned races remain visible and can be completed without duplicates',asyn
   await page.locator('[data-team-form=meet]').getByRole('button',{name:'Opslaan'}).click();
   await expect(page.getByText('Bestaande indoorwedstrijd',{exact:true})).toHaveCount(1);
   await expect(page.getByText('60 m',{exact:true})).toBeVisible();
+});
+
+test('accidental trainer activation can be reversed and the account can pair as an athlete',async ({page})=>{
+  const backend=mockBackend();
+  const code='6158938BAFD4451387E5488D4FD7DF12';
+  await setup(page,backend,'accidental','/?trainer=1');
+  const activate=page.locator('[data-team-form=activate]');
+  await activate.locator('[name=name]').fill('Per ongeluk trainer');
+  await activate.locator('[name=confirm]').check();
+  await activate.getByRole('button').click();
+  await expect(page.locator('#stride-code')).toBeVisible();
+  await page.getByRole('link',{name:'Naar atletenapp'}).click();
+  await expect(page.locator('[data-account-label]')).toHaveText('accidental@example.invalid');
+  await expect(page.locator('#newTop')).toBeVisible();
+  await page.setViewportSize({width:320,height:900});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  await page.locator('#newTop').click();
+  await page.locator('#tname').fill('Mijn eigen training');
+  await page.locator('#trainingForm button[type=submit]').click();
+  await expect(page.locator('[data-account-status]')).toContainText('Gesynchroniseerd');
+  await page.reload();
+  await expect(page.locator('[data-tab=core]')).toBeVisible();
+  await page.locator('[data-tab=team]').click();
+  const disable=page.getByRole('button',{name:'Trainersrol uitzetten'});
+  page.once('dialog',dialog=>dialog.dismiss());
+  await disable.click();
+  await expect(disable).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await disable.click();
+  const form=page.locator('[data-team-form=join]');
+  await expect(form).toBeVisible();
+  await expect(page.getByRole('link',{name:'Naar trainersapp'})).toBeHidden();
+
+  backend('other-coach','stride_enable_coach','rpc',{p_name:'Mijn nieuwe trainer',p_confirm:true});
+  await form.locator('[name=name]').fill('Atleet Test');
+  await form.locator('[name=code]').fill(code);
+  await form.getByRole('button').click();
+  await expect(page.getByRole('heading',{name:'Mijn nieuwe trainer'})).toBeVisible();
+  await page.locator('[data-tab=plan]').click();
+  await expect(page.getByText('Mijn eigen training',{exact:true})).toBeVisible();
 });

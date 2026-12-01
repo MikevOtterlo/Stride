@@ -40,3 +40,28 @@
   .meet-controls { display: grid; grid-template-columns: 44px 1fr 44px; text-align: center; }
   .meet-controls h2 { font-size: 19px; }
 }
+
+.stride-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.stride-mode-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid #8da1b7;
+  border-radius: 12px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.stride-mode-link:hover { background: #263b51; }
+.stride-mode-link:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+#stride-team-panel [role="status"]:empty { margin: 0; }

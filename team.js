@@ -31,13 +31,12 @@ window.createStrideTeam = function createTeam(A) {
     const id = ++version, db = api;
     pending = true;
     try {
-      if (!ready) {
-        const profile = data(await db.from('stride_coaches').select('name,pairing_code').maybeSingle());
-        if (id !== version) return;
-        coach = profile;
-        ready = true;
-        if (coach) A.openTrainer();
-      }
+      const profile = data(await db.from('stride_coaches').select('name,pairing_code').maybeSingle());
+      if (id !== version) return;
+      const roleChanged = !!coach !== !!profile;
+      coach = profile;
+      ready = true;
+      if (roleChanged) A.roleChanged();
       const tab = A.tab();
       if (!coach && ['team','scheduleImport'].includes(tab)) {
         const name = data(await db.rpc('stride_linked_coach_name'));
@@ -45,7 +44,7 @@ window.createStrideTeam = function createTeam(A) {
         if (name !== connected) schedules = [];
         connected = name;
       }
-      if (coach && tab === 'team') {
+      if (A.trainerMode() && coach && tab === 'team') {
         const linked = data(await db.from('stride_coach_links').select('athlete_id,athlete_name').order('athlete_name'));
         if (id !== version) return;
         const athlete = linked.some(row => row.athlete_id === selected) ? selected : linked[0]?.athlete_id || '';
@@ -55,12 +54,12 @@ window.createStrideTeam = function createTeam(A) {
         selected = athlete;
         feedback = logs.map(row => row.training);
       }
-      if (coach && tab === 'race') {
+      if (A.trainerMode() && coach && tab === 'race') {
         const rows = data(await db.rpc('stride_team_races'));
         if (id !== version) return;
         meets = rows.map(row => ({...row.meet, athleteName: row.athlete_name})).filter(A.validMeet);
       }
-      if (tab === 'scheduleImport') {
+      if (tab === 'scheduleImport' && (A.trainerMode() ? coach : !coach)) {
         const rows = data(await db.from('stride_coach_schedules').select('id,title,trainings').order('created_at', {ascending:false}));
         if (id !== version) return;
         schedules = rows;
@@ -83,20 +82,23 @@ window.createStrideTeam = function createTeam(A) {
   function teamView() {
     if (!user) return A.trainerMode() ? `<h1>STRIDE Trainer</h1><div class="card">
       <h2>Voor atletiektrainers</h2><p>Beheer je groep, deel trainingsschema’s en bekijk evaluaties en wedstrijden.</p>
-      <p>Ben je atleet? Open de atletenapp.</p>
-      <div class="row"><button class="primary" data-team-action="login">Inloggen</button><button data-team-action="register">Account maken</button><a class="stride-link" href="./">Naar STRIDE voor atleten</a></div>
+      <div class="row"><button class="primary" data-team-action="login">Inloggen</button><button data-team-action="register">Account maken</button></div>
       </div>` : `<h1>Mijn trainer</h1><div class="card"><p>Log in om je met een koppelcode aan je trainer te verbinden.</p><button class="primary" data-team-action="login">Inloggen</button></div>`;
     if (!ready) return `<h1>${A.trainerMode() ? 'STRIDE Trainer' : 'Mijn trainer'}</h1><div class="card">${status()}<button data-team-action="refresh">Verversen</button></div>`;
-    if (coach) return trainerView();
+    if (coach && A.trainerMode()) return trainerView();
+    if (coach) return `<h1>Mijn trainer</h1><div class="card">
+      <p>Per ongeluk trainer geworden? Zet je trainersrol uit om zelf aan een trainer te koppelen.</p>
+      <button data-team-action="disable-coach">Trainersrol uitzetten</button>${status()}
+    </div>`;
     if (A.trainerMode()) return `<h1>Trainersaccount activeren</h1><div class="card">
-      <p>Deze omgeving is bedoeld voor mensen die atleten begeleiden. Activeer deze rol alleen als je zelf trainer bent. Dit account opent daarna de trainersomgeving.</p>
+      <p>Activeer deze rol als je atleten begeleidt.</p>
       ${connected ? '<p>Je bent al als atleet gekoppeld. Gebruik een apart account voor je rol als trainer.</p>' : `
       <form data-team-form="activate" class="stride-editor">
         <label>Je naam als trainer<input name="name" autocomplete="name" minlength="2" maxlength="80" required></label>
         <label class="team-consent"><input name="confirm" type="checkbox" required>Ik ben trainer en wil dit account als trainersaccount gebruiken.</label>
         <div><button class="primary" type="submit">Trainersaccount activeren</button></div>
       </form>`}
-      <p><a class="stride-link" href="./">Naar STRIDE voor atleten</a></p>${status()}</div>`;
+      ${status()}</div>`;
     return `<h1>Mijn trainer</h1><div class="card">${connected ? `
       <h2>${esc(connected)}</h2><p>Je trainer kan je opgeslagen trainingsevaluaties en wedstrijden inzien.</p>
       <div class="row"><button class="primary" data-team-action="schedules">Schema importeren</button><button data-team-action="unlink">Koppeling verbreken</button></div>` : `
@@ -151,6 +153,7 @@ window.createStrideTeam = function createTeam(A) {
   }
 
   function scheduleView() {
+    if (coach && !A.trainerMode()) return '';
     const title = coach ? 'Gepubliceerde schema’s' : 'Schema’s van je trainer';
     if (!user) return `<div class="card"><h2>${title}</h2><p>Log in en koppel je trainer om gedeelde schema’s te krijgen.</p><button data-team-action="login">Inloggen</button></div>`;
     return `<div class="card"><div class="row between"><h2>${title}</h2><button data-team-action="refresh">Verversen</button></div>${status()}
@@ -248,7 +251,7 @@ window.createStrideTeam = function createTeam(A) {
       return true;
     } catch (failure) {
       if (id === session) {
-        const reasons = ['Deze koppelcode is ongeldig.', 'Verbreek eerst je bestaande koppeling.', 'Dit account is ingesteld voor een trainer.', 'Dit atletenaccount is al gekoppeld aan een trainer.'];
+        const reasons = ['Deze koppelcode is ongeldig.', 'Verbreek eerst je bestaande koppeling.', 'Dit account is ingesteld voor een trainer.', 'Dit atletenaccount is al gekoppeld aan een trainer.', 'Je trainersrol heeft gekoppelde atleten of gepubliceerde schema’s.'];
         error = reasons.includes(failure.message) ? failure.message : 'Wijziging niet opgeslagen. Probeer opnieuw.';
         const status = document.querySelector('#stride-team-panel [role="status"]');
         if (status) status.textContent = error;
@@ -350,6 +353,10 @@ window.createStrideTeam = function createTeam(A) {
       const code = document.querySelector('#stride-code');
       code.select();
       void navigator.clipboard?.writeText(code.value).then(() => {notice='Koppelcode gekopieerd.';draw(true);}).catch(() => {});
+    }
+    if (action === 'disable-coach' && coach && !A.trainerMode() &&
+        confirm('Trainersrol uitzetten? Je persoonlijke gegevens blijven bewaard.')) {
+      void write(() => api.rpc('stride_disable_coach'), 'Trainersrol uitgezet.', () => { ready = false; });
     }
     if (action === 'unlink' && user && confirm('Je koppeling verbreken? Je trainer verliest toegang tot je wedstrijden en trainingsevaluaties.')) {
       void write(() => api.from('stride_coach_links').delete().eq('athlete_id',user.id),'Koppeling verbroken.',() => {

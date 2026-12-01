@@ -77,6 +77,9 @@ async function plan(page){await page.locator('[data-tab=plan]').click()}
     assert.equal(await trainer.title(),'STRIDE Trainer');
     assert.equal(await trainer.getByRole('heading',{name:'Voor atletiektrainers'}).isVisible(),true);
     assert.equal(await trainer.locator('[data-tab=core]').isVisible(),false);
+    await trainer.getByRole('link',{name:'Naar atletenapp'}).click();
+    await trainer.locator('[data-tab=core]').waitFor({state:'visible',timeout:15000});
+    assert.equal(await trainer.title(),expectedTitle);
     await trainer.close();
     console.log('PASS: athlete calendar and core, separate trainer entry, real Supabase SDK.');
     const {STRIDE_TEST_EMAIL_A:e1,STRIDE_TEST_PASSWORD_A:p1,STRIDE_TEST_EMAIL_B:e2,STRIDE_TEST_PASSWORD_B:p2}=process.env;
