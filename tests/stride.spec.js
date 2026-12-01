@@ -202,3 +202,62 @@ test('clearing one activity’s times keeps the log entry and strength results',
   expect(saved.trainings).toEqual([{...training,log:{...training.log,times:[]}},other]);
   expect(saved.weights).toEqual(weights);
 });
+
+
+test('compact view groups matching intervals, keeps the full workout and remembers the selection',async ({page})=>{
+  const date=await page.evaluate(()=>{
+    const now=new Date();
+    return [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+  });
+  const workout=[200,150,150,200];
+  const sets=[1,2].flatMap(series=>workout.map((distance,i)=>({
+    reps:1,distance,pace:'70%',kind:'run',label:'Serie '+series+' · loop '+(i+1),
+    rest:i<3?'3 min herhalingspauze':series===1?'6 min seriepauze':''
+  })));
+  await page.evaluate(({date,sets})=>{
+    localStorage.setItem('stride-online-v1',JSON.stringify({
+      paces:{cols:['70%'],rows:[{distance:200,values:{'70%':'33,57'}},{distance:150,values:{'70%':'24,86'}}]},
+      trainings:[
+        {id:'intervals',name:'Baantraining',date,start:'',duration:60,type:'Baantraining',sets,notes:'Zelfstandig warmlopen'},
+        {id:'varied',name:'Wisselende series',date,start:'',duration:60,type:'Baantraining',sets:sets.map((set,i)=> i===4?{...set,manual:'30'}:set)},
+        {id:'lift',name:'Krachttraining',date,start:'',duration:60,type:'Kracht',sets:[],strength:[{name:'Squat',sets:'3 × 5'}]}
+      ],
+      weights:[]
+    }));
+  },{date,sets});
+  await page.reload();
+  await expect(page.locator('[data-account-open]')).toBeEnabled();
+
+  const toggle=page.getByRole('group',{name:'Trainingsweergave'});
+  const compact=toggle.getByRole('button',{name:'Compact'});
+  const detailed=toggle.getByRole('button',{name:'Uitgebreid'});
+  const card=name=>page.locator('article').filter({has:page.getByRole('heading',{name,exact:true})});
+  const intervals=card('Baantraining');
+  await page.locator('[data-tab=plan]').click();
+  await expect(detailed).toHaveAttribute('aria-pressed','true');
+  await expect(intervals.locator('.set')).toHaveCount(8);
+  await compact.click();
+  await expect(intervals.getByRole('heading',{name:'2 × (200–150–150–200 m)'})).toBeVisible();
+  for(const time of ['33,57 s','24,86 s']){
+    await expect(intervals.locator('.compact-series dd').filter({hasText:time})).toHaveCount(1);
+  }
+  await expect(intervals.locator('.compact-pauses')).toHaveText('3 min herhalingspauze6 min seriepauze');
+  await expect(card('Wisselende series').locator('.compact-series')).toHaveCount(2);
+  await expect(card('Krachttraining').getByText('Squat')).toBeVisible();
+  await expect(intervals.getByText('Zelfstandig warmlopen')).toBeHidden();
+  await intervals.getByText('Bekijk alle herhalingen').click();
+  await expect(intervals.getByText('Zelfstandig warmlopen')).toBeVisible();
+  await expect(intervals.locator('.set').last()).toBeVisible();
+
+  await page.emulateMedia({colorScheme:'dark'});
+  for(const width of [320,390,768,1280]){
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.reload();
+  await expect(compact).toHaveAttribute('aria-pressed','true');
+  await expect(intervals.getByRole('heading',{name:'2 × (200–150–150–200 m)'})).toBeVisible();
+  await detailed.click();
+  await expect(intervals.locator('.compact-series')).toHaveCount(0);
+  await expect(intervals.locator('.set')).toHaveCount(8);
+});
