@@ -119,6 +119,7 @@
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
   font-weight: 750;
   color: var(--compact-accent);
 }
@@ -140,5 +141,6 @@
   }
   .compact-training .time { color: var(--compact-accent); }
   .compact-training .set { border-color: var(--compact-line); }
+  .compact-training .variant-indicator { background: var(--compact-badge); color: var(--compact-accent); }
   .training-disclosure summary:focus-visible { outline-color: var(--compact-accent); }
 }
