@@ -67,6 +67,12 @@ async function plan(page){await page.locator('[data-tab=plan]').click()}
     await a.locator('[data-auth-mode=register]').click();
     assert.equal(await a.locator('[data-auth-submit]').textContent(),'Registreren');
     await a.locator('[data-auth-close]').click();
+    for(const tab of ['today','plan']){
+      await a.locator('[data-tab='+tab+']').click();
+      await a.getByRole('button',{name:'Compact',exact:true}).click();
+      assert.equal(await a.getByRole('button',{name:'Compact',exact:true}).getAttribute('aria-pressed'),'true');
+      await a.getByRole('button',{name:'Uitgebreid',exact:true}).click();
+    }
     await a.locator('[data-tab=core]').click();
     assert.equal(await a.locator('[data-core-exercise]').count(),8);
     assert.equal(await a.locator('[data-core-time]').textContent(),'00:40');
