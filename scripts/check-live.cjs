@@ -8,7 +8,7 @@ async function verifyMobilePwa(browser){
   const context=await browser.newContext(devices['iPhone 13']);
   try{
     const page=await context.newPage();
-    await page.goto(new URL('manifest.json',URL).href);
+    await page.goto(new (require('node:url').URL)('manifest.json',URL).href);
     await page.evaluate(async()=>{
       await caches.open('stride-online-smoke-old-release');
       await caches.open('stride-smoke-unrelated');
@@ -17,7 +17,7 @@ async function verifyMobilePwa(browser){
     await waitReady(page);
     const release=await page.locator('meta[name=stride-release]').getAttribute('content');
     assert.match(release,/^[0-9a-f]{40}$/,'Missing live release ID');
-    const worker=await fetch(new URL('sw.js',URL),{cache:'no-store',signal:AbortSignal.timeout(15000)});
+    const worker=await fetch(new (require('node:url').URL)('sw.js',URL),{cache:'no-store',signal:AbortSignal.timeout(15000)});
     assert.ok(worker.ok,'Live service worker could not be loaded');
     assert.ok((await worker.text()).includes("const RELEASE = '"+release+"'"),'Worker and page release IDs differ');
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
