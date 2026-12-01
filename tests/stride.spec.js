@@ -261,3 +261,12 @@ test('compact view groups matching intervals, keeps the full workout and remembe
   await expect(intervals.locator('.compact-series')).toHaveCount(0);
   await expect(intervals.locator('.set')).toHaveCount(8);
 });
+
+test('Deel app copies the production link', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.locator('[data-tab=settings]').click();
+  await expect(page.getByRole('button', { name: 'Kopieer link', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Deel app', exact: true }).click();
+  await expect(page.locator('#shareStatus')).toHaveText('Link gekopieerd.');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://mikevotterlo.github.io/Stride/');
+});
