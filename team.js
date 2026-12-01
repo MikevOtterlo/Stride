@@ -81,9 +81,9 @@ window.createStrideTeam = function createTeam(A) {
 
   function teamView() {
     if (!user) return A.trainerMode() ? `<h1>STRIDE Trainer</h1><div class="card">
-      <h2>Voor atletiektrainers</h2><p>Beheer je groep, deel trainingsschema’s en bekijk evaluaties en wedstrijden.</p>
+      <h2>Voor atletiektrainers</h2><p>Deel schema’s en bekijk de evaluaties en wedstrijden van je atleten.</p>
       <div class="row"><button class="primary" data-team-action="login">Inloggen</button><button data-team-action="register">Account maken</button></div>
-      </div>` : `<h1>Mijn trainer</h1><div class="card"><p>Log in om je met een koppelcode aan je trainer te verbinden.</p><button class="primary" data-team-action="login">Inloggen</button></div>`;
+      </div>` : `<h1>Mijn trainer</h1><div class="card"><p>Log in om je trainer te koppelen.</p><button class="primary" data-team-action="login">Inloggen</button></div>`;
     if (!ready) return `<h1>${A.trainerMode() ? 'STRIDE Trainer' : 'Mijn trainer'}</h1><div class="card">${status()}<button data-team-action="refresh">Verversen</button></div>`;
     if (coach && A.trainerMode()) return trainerView();
     if (coach) return `<h1>Mijn trainer</h1><div class="card">
@@ -102,7 +102,7 @@ window.createStrideTeam = function createTeam(A) {
     return `<h1>Mijn trainer</h1><div class="card">${connected ? `
       <h2>${esc(connected)}</h2><p>Je trainer kan je opgeslagen trainingsevaluaties en wedstrijden inzien.</p>
       <div class="row"><button class="primary" data-team-action="schedules">Schema importeren</button><button data-team-action="unlink">Koppeling verbreken</button></div>` : `
-      <h2>Koppel je trainer</h2><p>Vraag je trainer om de koppelcode. Door te koppelen deel je je opgeslagen trainingsevaluaties en wedstrijden met die trainer.</p>
+      <h2>Koppel je trainer</h2><p>Vraag je trainer om een koppelcode. Na koppeling ziet je trainer je evaluaties en wedstrijden.</p>
       <form data-team-form="join" class="stride-editor">
         <label>Je naam voor de trainer<input name="name" autocomplete="name" minlength="2" maxlength="80" required></label>
         <label>Koppelcode<input name="code" autocapitalize="characters" spellcheck="false" maxlength="50" required></label>
@@ -112,7 +112,7 @@ window.createStrideTeam = function createTeam(A) {
 
   function trainerView() {
     return `<div class="row between"><h1>Mijn atleten</h1><button data-team-action="refresh">Verversen</button></div>
-      <div class="card"><h2>Koppelcode</h2><p>Deel deze code met je atleten. Zij vullen hem in bij Mijn trainer.</p>
+      <div class="card"><h2>Koppelcode</h2><p>Laat je atleten deze code invullen bij Mijn trainer.</p>
       <label for="stride-code">Jouw code</label>
       <input id="stride-code" class="team-code" readonly value="${esc(coach.pairing_code.match(/.{1,8}/g).join('-'))}">
       <button data-team-action="copy">Kopieer code</button>${status()}</div>
@@ -155,7 +155,7 @@ window.createStrideTeam = function createTeam(A) {
   function scheduleView() {
     if (coach && !A.trainerMode()) return '';
     const title = coach ? 'Gepubliceerde schema’s' : 'Schema’s van je trainer';
-    if (!user) return `<div class="card"><h2>${title}</h2><p>Log in en koppel je trainer om gedeelde schema’s te krijgen.</p><button data-team-action="login">Inloggen</button></div>`;
+    if (!user) return `<div class="card"><h2>${title}</h2><p>Koppel je trainer om schema’s te ontvangen.</p><button data-team-action="login">Inloggen</button></div>`;
     return `<div class="card"><div class="row between"><h2>${title}</h2><button data-team-action="refresh">Verversen</button></div>${status()}
       ${schedules.length ? `<ul class="team-list">${schedules.map(schedule => {
         const list = Array.isArray(schedule.trainings) ? schedule.trainings : [];

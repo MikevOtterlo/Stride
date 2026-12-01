@@ -1,4 +1,3 @@
-#nav.athlete-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #nav.trainer-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 [hidden] { display: none !important; }
 .stride-link { color: var(--accent); font-weight: 700; }
@@ -33,10 +32,9 @@
 .core-list li[aria-current=step] { background: #e1f3eb; border-radius: 8px; }
 .core-list small { display: block; color: var(--muted); }
 @media (max-width: 700px) {
-  #nav.athlete-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 420px) {
-  #nav.athlete-nav, #nav.trainer-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #nav.trainer-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .meet-controls { display: grid; grid-template-columns: 44px 1fr 44px; text-align: center; }
   .meet-controls h2 { font-size: 19px; }
 }
@@ -144,3 +142,32 @@
   color: #15243a;
 }
 .compact-training button.primary:not(:disabled) { background: #15243a; color: #fff; }
+
+#nav.athlete-nav {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.nav-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+.nav-label {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 700;
+}
+#nav .nav-group button {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+#nav.trainer-nav .nav-group:not([hidden]) { display: contents; }
+#nav .nav-group[hidden] { display: none; }
+#nav.trainer-nav .nav-label { display: none; }
+.planning-day h3 { margin: 16px 0 8px; }
+.help-details summary { cursor: pointer; font-weight: 700; }
+@media (max-width: 800px) {
+  #nav.athlete-nav { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
