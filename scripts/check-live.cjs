@@ -1,9 +1,46 @@
 // Real deployed STRIDE smoke test. Optional authenticated test only with
 // dedicated, empty test accounts supplied as GitHub Actions secrets.
-const { chromium } = require('playwright');
+const { chromium, devices } = require('playwright');
 const assert = require('node:assert/strict');
 const URL='https://mikevotterlo.github.io/Stride/';
 const expectedTitle=require('node:fs').readFileSync('index.html','utf8').match(/<title>([^<]+)<\/title>/i)[1];
+async function verifyMobilePwa(browser){
+  const context=await browser.newContext(devices['iPhone 13']);
+  try{
+    const page=await context.newPage();
+    await page.goto(new URL('manifest.json',URL).href);
+    await page.evaluate(async()=>{
+      await caches.open('stride-online-smoke-old-release');
+      await caches.open('stride-smoke-unrelated');
+      localStorage.setItem('stride-smoke-preserve','present');
+    });
+    await waitReady(page);
+    const release=await page.locator('meta[name=stride-release]').getAttribute('content');
+    assert.match(release,/^[0-9a-f]{40}$/,'Missing live release ID');
+    const worker=await fetch(new URL('sw.js',URL),{cache:'no-store',signal:AbortSignal.timeout(15000)});
+    assert.ok(worker.ok,'Live service worker could not be loaded');
+    assert.ok((await worker.text()).includes("const RELEASE = '"+release+"'"),'Worker and page release IDs differ');
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    assert.deepEqual(await page.evaluate(()=>({
+      width:innerWidth, fits:document.documentElement.scrollWidth<=innerWidth,
+      data:localStorage.getItem('stride-smoke-preserve'),
+    })),{width:devices['iPhone 13'].viewport.width,fits:true,data:'present'});
+    const names=await page.evaluate(()=>caches.keys());
+    assert.ok(names.includes('stride-online-'+release),'Missing release cache');
+    assert.ok(names.includes('stride-smoke-unrelated'),'Unrelated cache was removed');
+    assert.ok(!names.includes('stride-online-smoke-old-release'),'Old STRIDE cache survived activation');
+    for(const mode of ['Compact','Uitgebreid']){
+      const button=page.getByRole('button',{name:mode,exact:true});
+      await button.click();
+      assert.equal(await button.getAttribute('aria-pressed'),'true');
+    }
+    await context.setOffline(true);
+    await page.reload({waitUntil:'domcontentloaded'});
+    assert.equal(await page.title(),expectedTitle);
+    assert.equal(await page.locator('[data-tab=plan]').isVisible(),true);
+    console.log('PASS: live mobile layout, release worker, old-cache cleanup, local storage and offline reload.');
+  }finally{await context.close()}
+}
 async function verifyPublicBackend(){
   const response=await fetch(new (require('node:url').URL)('account.js',URL),{cache:'no-store',signal:AbortSignal.timeout(15000)});
   assert.ok(response.ok,'Live account code could not be loaded');
@@ -59,6 +96,7 @@ async function plan(page){await page.locator('[data-tab=plan]').click()}
   await verifyPublicBackend();
   const browser=await chromium.launch();
   try{
+    await verifyMobilePwa(browser);
     const c1=await browser.newContext({serviceWorkers:'block'}),a=await c1.newPage();
     await waitReady(a);
     assert.equal(await a.title(),expectedTitle);
