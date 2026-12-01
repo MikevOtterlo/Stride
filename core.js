@@ -125,7 +125,65 @@
       [[pull,mix(pull,spread),mix(pull,{le:[153,163,-25],re:[153,163,25],lh:[170,180,-25],rh:[170,180,25]}),mix(pull,{le:[138,163,-47],re:[138,163,47],lh:[135,180,-71],rh:[135,180,71]})], 'Houd het elastiek met twee handen vóór je, eerst op schouderhoogte.', 'Trek het rustig uit elkaar met je armen bijna gestrekt. Laat terugveren onder controle en herhaal met je handen wat hoger.']
     ];
   
-    const duration = 32000;
+    const narration = [
+      "Reik om de beurt naar je hielen. Houd je schouders net boven de mat.",
+      "Leg één enkel op je knie. Reik met je andere hand door de opening.",
+      "Leg één enkel op je knie. Breng je andere elleboog er rustig naartoe.",
+      "Til één gestrekt been en je romp tegelijk op. Reik naar je voet.",
+      "Til je benen en je romp samen op. Reik naar je voeten en zak rustig terug.",
+      "Duw je hielen naar het plafond. Rol je bekken op en houd je bovenrug op de mat.",
+      "Balanceer op je zitbotten. Trek je ellebogen langs je ribben naar achteren.",
+      "Houd je benen lang. Peddel links en rechts, met één hand hoog en één laag.",
+      "Houd je voeten stil. Reik kruislings langs een knie en wissel van kant.",
+      "Til het gewicht op. Draai naar één kant en tik naast je heup. Wissel.",
+      "Handen op de mat. Voeten naar achteren, weer naar voren. Spring en land zacht.",
+      "Druk vanuit je hielen. Rol je bekken en rug op en zak langzaam terug.",
+      "Houd je bekken recht. Til je vrije been op en laat het rustig zakken.",
+      "Strek je vrije been omhoog. Beweeg het opzij en houd je bekken stil.",
+      "Steun met je schouders op de bal. Duw je heupen omhoog vanuit je hielen.",
+      "Zet je hielen op de bal. Til je heupen op en houd de bal stil.",
+      "Strek je benen vooruit. Trek je knieën in en duw je voeten omhoog.",
+      "Ellebogen onder je schouders. Houd je lijf lang en adem rustig door.",
+      "Rol op je tenen iets naar voren en terug. Houd je romp recht.",
+      "Til in de plank één been iets op. Houd je heupen stil en wissel.",
+      "Tik één voet opzij en terug. Houd je bekken stil en wissel van kant.",
+      "Reik met je vrije arm onder je romp door. Draai terug en open.",
+      "Laat je onderste heup rustig zakken. Til weer op tot je lijf recht is.",
+      "Til je bovenste been gestrekt op. Houd je heupen boven elkaar.",
+      "Houd je bovenste been vrij. Beweeg naar voren en terug zonder mee te draaien.",
+      "Strek één arm en je andere been. Zet ze terug en wissel.",
+      "Til om de beurt een arm en een been. Zet elk eerst terug.",
+      "Trek één knie richting je borst. Strek terug en wissel van been.",
+      "Wissel je voeten met een kleine sprong. Land zacht en houd je schouders stil.",
+      "Stap naast je hand, stap terug en herhaal aan de andere kant.",
+      "Steun op de bal. Trek om de beurt één knie naar voren.",
+      "Voeten op de bal. Trek beide knieën in en rol de bal weer terug.",
+      "Steun met je handen op de bal. Til één been op en reik opzij.",
+      "Buig je ellebogen schuin naar achteren. Laat je borst zakken en duw omhoog.",
+      "Druk op. Draai bovenaan open met één arm omhoog. Wissel daarna van kant.",
+      "Til één gebogen knie opzij. Houd je bekken naar de mat gericht.",
+      "Duw één hiel omhoog met je knie gebogen. Houd je onderrug rustig.",
+      "Kantel je bekken en maak je rug hol. Adem uit en maak je rug bol.",
+      "Handen onder je kin. Til je borst een beetje op en zak rustig terug.",
+      "Til je borst licht op. Reik met je rechterarm schuin vooruit, duim omhoog.",
+      "Til je borst licht op. Reik met je linkerarm schuin vooruit, duim omhoog.",
+      "Peddel met één arm en het andere been. Wissel rustig, met je blik omlaag.",
+      "Reik met beide armen vooruit. Til je borst licht op en blijf doorademen.",
+      "Breng je armen zijwaarts. Til je borst licht op en houd je nek lang.",
+      "Til je borst een beetje op. Reik met je handen richting je hielen.",
+      "Wieg met kleine bewegingen tussen een borstlift en een beenlift.",
+      "Reik naar voren. Haal beide armen via de zijkant naar je heupen en terug.",
+      "Kantel vanuit je heupen. Strek je vrije been naar achteren en houd je rug lang.",
+      "Kantel op één been voorover. Strek je armen met de gewichten naar opzij.",
+      "Kantel voorover op één been. Beweeg je armen rustig van links naar rechts.",
+      "Til één knie op. Duw het gewicht recht omhoog en laat het rustig zakken.",
+      "Blijf op één been staan. Beweeg het gewicht in een boog over je hoofd.",
+      "Til je knie op. Draai die knie rustig naar buiten en weer terug.",
+      "Houd het elastiek breed vast. Beweeg het over je hoofd en weer terug.",
+      "Houd de stok boven je voeten. Zak door je knieën en houd je hielen laag.",
+      "Trek het elastiek uit elkaar. Laat rustig terugveren en herhaal wat hoger."
+    ];
+    const duration = 9750;
     // Deze reeksen bevatten de volledige bewegingscyclus, inclusief de wissel van kant.
     const cyclic = new Set([0,3,7,8,9,10,19,23,24,25,26,27,28,30,31,32,34,41,51]);
     let dialog, frame = null, deadline, speaking;
@@ -172,30 +230,79 @@
         ctx.fillStyle = color;
         ctx.fill();
       }
-      ctx.fillStyle = '#edf5f2';
+      function shape(points,color) {
+        ctx.beginPath();
+        points.forEach((p,i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p));
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function oval(p, radiusX, radiusY, angle, color) {
+        ctx.beginPath();
+        ctx.ellipse(...point(p), radiusX, radiusY, angle, 0, Math.PI*2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function muscle(a,b,fromWidth,toWidth,color) {
+        const [x,y] = point(a), [endX,endY] = point(b);
+        const vx = endX-x, vy = endY-y;
+        const length = Math.hypot(vx,vy) || 1;
+        const nx = -vy/length, ny = vx/length;
+        shape([[x+nx*fromWidth,y+ny*fromWidth],[endX+nx*toWidth,endY+ny*toWidth],
+          [endX-nx*toWidth,endY-ny*toWidth],[x-nx*fromWidth,y-ny*fromWidth]],color);
+        circle(b,toWidth,color);
+      }
+  
+      ctx.fillStyle = '#eef4f3';
       ctx.fillRect(0,0,310,242);
-      ctx.beginPath();
-      [[27,0,-36],[256,0,-36],[256,0,36],[27,0,36]].forEach((p,i) => {
-        if (i) ctx.lineTo(...point(p));
-        else ctx.moveTo(...point(p));
-      });
-      ctx.fillStyle = '#c9ded6';
-      ctx.fill();
+      shape([[23,-3,-40],[259,-3,-40],[259,-3,40],[23,-3,40]].map(point),'#a2beb7');
+      shape([[23,0,-40],[259,0,-40],[259,0,40],[23,0,40]].map(point),'#ccdeda');
+      line([[30,0,-35],[252,0,-35],[252,0,35]],'#e3efec',1);
+      line([[Math.min(hip[0],shoulder[0]),0,0],[Math.max(hip[0],shoulder[0]),0,0]],'rgba(36,67,62,.13)',13);
       if (from.ball && to.ball) {
         const ball = lerp(from.ball,to.ball);
-        circle(ball,ball[3],'#b46831');
+        circle(ball,ball[3],'#a55633');
+        oval([ball[0]-ball[3]*.23,ball[1]+ball[3]*.26,ball[2]],
+          ball[3]*.55,ball[3]*.39,-.55,'#c78153');
       }
-      function limbs(side, sign, color) {
-        const origin = (p, width) => [p[0],p[1]-sign*width*roll,p[2]+sign*width*(1-Math.abs(roll))];
-        line([origin(hip,11),joints[side+'k'],joints[side+'f']], color, 8);
-        line([origin(shoulder,15),joints[side+'e'],joints[side+'h']], color, 7);
-        circle(joints[side+'h'],4,'#a96244');
+      const origin = (p, width, sign) => [p[0],p[1]-sign*width*roll,p[2]+sign*width*(1-Math.abs(roll))];
+      function leg(side,sign,pants,shoe) {
+        const knee = joints[side+'k'], ankle = joints[side+'f'];
+        const root = origin(hip,9,sign);
+        muscle(root,knee,8.5,4.7,pants);
+        muscle(knee,ankle,5.1,2.9,pants);
+        const grounded = ankle[1]<9;
+        const toes = [ankle[0]+(grounded ? 9 : ankle[0]<knee[0] ? -8 : 8),
+          grounded ? Math.max(2,ankle[1]-1) : ankle[1]-3, ankle[2]+sign*2];
+        line([ankle,toes],shoe,7);
+        line([[ankle[0],ankle[1]-2,ankle[2]],[toes[0],toes[1]-2,toes[2]]],'#faf7f1',2);
       }
-      limbs('l',-1,'#557995');
-      line([hip,[(hip[0]+shoulder[0])/2,(hip[1]+shoulder[1])/2+arch,(hip[2]+shoulder[2])/2],shoulder], '#173d51', 22);
-      line([shoulder,neck], '#a96244', 8);
-      circle(head,11,'#a96244');
-      limbs('r',1,'#23536c');
+      function arm(side,sign,skin,shirt) {
+        const elbow = joints[side+'e'], wrist = joints[side+'h'];
+        const root = origin(shoulder,12,sign);
+        const sleeve = root.map((n,i) => n+(elbow[i]-n)*.36);
+        muscle(root,elbow,4.8,3.2,skin);
+        muscle(elbow,wrist,3.5,2.2,skin);
+        muscle(root,sleeve,5.9,4.5,shirt);
+        circle(wrist,3.4,skin);
+      }
+      leg('l',-1,'#384a58','#768b7e');
+      arm('l',-1,'#af795b','#43625d');
+      const waist = [(hip[0]+shoulder[0])/2,(hip[1]+shoulder[1])/2+arch,(hip[2]+shoulder[2])/2];
+      circle(hip,11,'#283d4b');
+      muscle(hip,waist,10,9,'#49685f');
+      circle(shoulder,12,'#49685f');
+      muscle(waist,shoulder,9.3,12,'#49685f');
+      const top = ([x,y,z]) => [x,y+4,z-4];
+      line([top(hip),top(waist),top(shoulder)],'#637e70',3);
+      line([shoulder,neck], '#b77f62', 7);
+      const headAngle = Math.atan2(-dy,dx);
+      oval(head,11,8.7,headAngle,'#c18a68');
+      const hair = [head[0]+dx/length*2,head[1]+dy/length*2,head[2]-4];
+      oval(hair,9.5,6.2,headAngle,'#473930');
+      circle([head[0]-dx/length*1.5,head[1]-dy/length*1.5,head[2]+5],2.2,'#ac7658');
+      leg('r',1,'#283d4b','#486358');
+      arm('r',1,'#c88e6b','#49685f');
       if (from.prop === 'weight') circle(lerp(joints.lh,joints.rh),7,'#ad5429');
       if (from.prop === 'weights') {
         circle(joints.lh,5,'#ad5429');
@@ -226,11 +333,11 @@
         dialog.innerHTML = `
           <div class="row between">
             <h2 id="core-guide-title">Oefeningenuitleg</h2>
-            <button type="button" data-guide-close>Sluiten</button>
+            <button type="button" data-guide-close autofocus>Sluiten</button>
           </div>
-          <p>${exercises.length} oefeningen · originele animaties van 32 seconden</p>
+          <p>${exercises.length} oefeningen · originele animaties van maximaal 10 seconden</p>
           <label for="core-guide-exercise">Kies een oefening</label>
-          <select id="core-guide-exercise" autofocus style="width:100%;margin-bottom:12px">${options}</select>
+          <select id="core-guide-exercise" style="width:100%;margin-bottom:12px">${options}</select>
           <h3 data-guide-name></h3>
           <canvas width="310" height="242" style="display:block;width:min(100%,360px);height:auto;margin:8px auto;border-radius:12px" aria-hidden="true"></canvas>
           <div class="row" style="flex-wrap:wrap">
@@ -282,18 +389,21 @@
             status.textContent = 'Animatie gestopt.';
             return;
           }
-          const [poses, setup, movement] = demos[select.value];
+          const [poses] = demos[select.value];
           let voiceError = false;
           status.textContent = 'Animatie speelt.';
           if (speech && window.SpeechSynthesisUtterance) {
-            const voices = speech.getVoices();
-            const voice = voices.find(item => item.lang.replace('_','-').toLowerCase() === 'nl-nl')
-              || voices.find(item => /^nl(?:[-_]|$)/i.test(item.lang));
+            const voices = speech.getVoices().filter(item => /^nl(?:[-_]|$)/i.test(item.lang));
+            const natural = /natural|natuurlijk|premium|enhanced|neural|online|siri/i;
+            const sameRegion = item => /^nl[-_]nl$/i.test(item.lang);
+            const voice = voices.find(item => sameRegion(item) && natural.test(item.name))
+              || voices.find(item => natural.test(item.name))
+              || voices.find(sameRegion) || voices[0];
             if (voice) {
-              speaking = new SpeechSynthesisUtterance(setup + ' ' + movement);
-              speaking.lang = 'nl-NL';
+              speaking = new SpeechSynthesisUtterance(narration[select.value]);
+              speaking.lang = voice.lang.replace('_','-');
               speaking.voice = voice;
-              speaking.rate = 0.87;
+              speaking.rate = 1;
               speaking.onstart = event => {
                 if (speaking === event.utterance) status.textContent = 'Animatie en Nederlandse spraak spelen.';
               };
@@ -316,11 +426,11 @@
           function tick(now) {
             if (!panel.open || !panel.isConnected) { stop(); return; }
             const time = now - start;
-            // Houd eerst de uitgangshouding vast en herhaal daarna de bewegingscyclus.
-            const span = Math.max(0, time - 6000) / 1400;
+            // Toon kort de uitgangshouding en speel daarna één volledige bewegingscyclus.
+            const span = Math.max(0, time - 850);
             const forward = cyclic.has(Number(select.value));
             const cycleLength = forward ? poses.length : Math.max(1, 2 * (poses.length - 1));
-            const position = span % cycleLength;
+            const position = Math.min(span / 780, cycleLength) % cycleLength;
             const cycle = forward || position <= poses.length - 1 ? position : cycleLength - position;
             poseIndex = Math.floor(cycle);
             const fraction = cycle - poseIndex;
