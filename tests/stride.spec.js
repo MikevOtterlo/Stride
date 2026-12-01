@@ -125,3 +125,36 @@ test('installation help closes when STRIDE is already open as an app', async ({ 
   await page.locator('[data-tab=today]').click();
   await expect(page.locator('[data-tab=today]')).toHaveClass(/active/);
 });
+
+test('strength days follow the selected variant and can be restored in the planning', async ({page}) => {
+  await page.locator('[data-tab=scheduleImport]').click();
+  await page.locator('summary').filter({hasText:'Of plak de tekst uit je schema'}).click();
+  await page.locator('#scheduleText').fill('2040-01-03 Krachttraining A\nSquat | 3x5\n2040-01-05 Baantraining\n3x200m op 70%\n2040-01-06 Krachttraining B\nDeadlift | 3x5');
+  await page.locator('[data-parse-text]').click();
+  const draft = name => page.locator('.import-preview').filter({hasText:name});
+  await expect(draft('Krachttraining A')).toContainText('dinsdag');
+  await expect(draft('Krachttraining B')).toContainText('vrijdag');
+  await page.locator('[data-variant=u20]').click();
+  await expect(draft('Krachttraining A')).toHaveCount(0);
+  await expect(draft('Krachttraining B')).toContainText('donderdag');
+  await expect(draft('Baantraining')).toContainText('donderdag');
+  await page.locator('[data-commit-schedule]').first().click();
+
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('stride-online-v1')).trainings
+    .map(t=>[t.name,t.date,t.strengthGroup]));
+  expect(await saved()).toEqual(expect.arrayContaining([
+    ['Krachttraining A','2040-01-03','u20'],['Krachttraining B','2040-01-05','u20']
+  ]));
+  await page.locator('[data-tab=plan]').click();
+  await expect(page.getByRole('heading',{name:'Krachttraining A'})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Krachttraining B'})).toBeVisible();
+
+  await page.locator('[data-tab=scheduleImport]').click();
+  await page.locator('[data-variant=general]').click();
+  await page.locator('[data-switch-planning]').click();
+  expect(await saved()).toEqual(expect.arrayContaining([
+    ['Krachttraining A','2040-01-03','general'],['Krachttraining B','2040-01-06','general']
+  ]));
+  await page.locator('[data-tab=plan]').click();
+  await expect(page.getByRole('heading',{name:'Krachttraining A'})).toBeVisible();
+});

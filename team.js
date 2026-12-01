@@ -159,12 +159,14 @@ window.createStrideTeam = function createTeam(A) {
     return `<div class="card"><div class="row between"><h2>${title}</h2><button data-team-action="refresh">Verversen</button></div>${status()}
       ${schedules.length ? `<ul class="team-list">${schedules.map(schedule => {
         const list = Array.isArray(schedule.trainings) ? schedule.trainings : [];
-        const dates = list.map(t => t?.date).filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(dayObj(date))).sort();
+        const visible = coach ? list : A.previewSchedule(list);
+        const dates = visible.map(t => t?.date).filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(dayObj(date))).sort();
         const format = date => fmtDate(date, {day:'numeric',month:'short',year:'numeric'});
         const span = dates.length ? ' · '+format(dates[0])+(dates.at(-1)!==dates[0]?' t/m '+format(dates.at(-1)):'') : '';
+        const total = visible.length;
         const missing = coach ? 0 : A.remaining(schedule);
-        return `<li class="row between"><div><strong>${esc(schedule.title)}</strong><small>${list.length} ${list.length===1?'training':'trainingen'}${esc(span)}</small></div>
-          ${coach ? '' : missing ? `<button class="primary" data-team-import="${esc(schedule.id)}">${missing === list.length ? 'Zet in mijn planning' : 'Voeg ontbrekende trainingen toe'}</button>` : '<span class="tag">Staat in je planning</span>'}</li>`;
+        return `<li class="row between"><div><strong>${esc(schedule.title)}</strong><small>${total} ${total===1?'training':'trainingen'}${esc(span)}</small></div>
+          ${coach ? '' : missing ? `<button class="primary" data-team-import="${esc(schedule.id)}">${missing === total ? 'Zet in mijn planning' : 'Voeg ontbrekende trainingen toe'}</button>` : total ? '<span class="tag">Staat in je planning</span>' : '<span class="tag">Geen trainingen in deze variant</span>'}</li>`;
       }).join('')}</ul>` : pending ? '' : `<p>${coach ? 'Je hebt nog geen schema gepubliceerd.' : connected ? 'Je trainer heeft nog geen schema gepubliceerd.' : 'Koppel je trainer om gedeelde schema’s te zien.'}</p>
         ${!coach && !connected ? '<button data-team-action="link">Naar Mijn trainer</button>' : ''}`}
     </div>`;

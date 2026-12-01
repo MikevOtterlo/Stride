@@ -276,3 +276,37 @@ test('accidental trainer activation can be reversed and the account can pair as 
   await page.locator('[data-tab=plan]').click();
   await expect(page.getByText('Mijn eigen training',{exact:true})).toBeVisible();
 });
+
+test('trainer keeps both source strength days and U18/U20 athletes receive Friday on Thursday', async ({page,context}) => {
+  const backend = mockBackend();
+  backend('coach','stride_enable_coach','rpc',{p_name:'Trainer Test',p_confirm:true});
+  await setup(page,backend,'coach','/?trainer=1');
+  const code = await page.locator('#stride-code').inputValue();
+  await page.locator('[data-tab=scheduleImport]').click();
+  await page.locator('[data-variant=u20]').click();
+  await page.locator('summary').filter({hasText:'Of plak de tekst uit je schema'}).click();
+  await page.locator('#scheduleText').fill('2027-01-12 Kracht A\nSquat | 3x5\n2027-01-15 Kracht B\nDeadlift | 3x5');
+  await page.locator('[data-parse-text]').click();
+  await expect(page.locator('.import-preview')).toHaveCount(2);
+  await page.locator('#publishSchedule [name=title]').fill('Krachtweek');
+  await page.locator('#publishSchedule button').click();
+  await expect(page.getByText('Krachtweek',{exact:true})).toBeVisible();
+
+  const athlete = await context.newPage();
+  await setup(athlete,backend,'athlete');
+  await athlete.locator('[data-tab=team]').click();
+  const join = athlete.locator('[data-team-form=join]');
+  await join.locator('[name=name]').fill('Atleet Test');
+  await join.locator('[name=code]').fill(code);
+  await join.getByRole('button').click();
+  await expect(athlete.getByRole('heading',{name:'Trainer Test'})).toBeVisible();
+  await athlete.locator('[data-tab=scheduleImport]').click();
+  await athlete.locator('[data-variant=u20]').click();
+  await expect(athlete.getByText('1 training · 14 jan 2027',{exact:true})).toBeVisible();
+  await athlete.getByRole('button',{name:'Zet in mijn planning'}).click();
+  await expect(athlete.getByText('Staat in je planning',{exact:true})).toBeVisible();
+  await athlete.locator('[data-tab=plan]').click();
+  await expect(athlete.getByRole('heading',{name:'Kracht A'})).toHaveCount(0);
+  await expect(athlete.getByRole('heading',{name:'Kracht B'})).toBeVisible();
+  await expect(athlete.getByText('donderdag 14 januari',{exact:true})).toBeVisible();
+});
