@@ -183,7 +183,7 @@
       "Houd de stok boven je voeten. Zak door je knieën en houd je hielen laag.",
       "Trek het elastiek uit elkaar. Laat rustig terugveren en herhaal wat hoger."
     ];
-    const duration = 9750;
+    const duration = 16000;
     // Deze reeksen bevatten de volledige bewegingscyclus, inclusief de wissel van kant.
     const cyclic = new Set([0,3,7,8,9,10,19,23,24,25,26,27,28,30,31,32,34,41,51]);
     let dialog, frame = null, deadline, speaking;
@@ -200,155 +200,204 @@
       if (dialog?.open) dialog.close();
     }
   
-    function draw(canvas, from, to = from, fraction = 0) {
+    // Echte 3D-geometrie in oefenruimte. De camera projecteert belichte vlakken op het canvas.
+    const plus = (a,b) => a.map((n,i) => n+b[i]);
+    const minus = (a,b) => a.map((n,i) => n-b[i]);
+    const scale = (a,f) => a.map(n => n*f);
+    const dot = (a,b) => a.reduce((sum,n,i) => sum+n*b[i],0);
+    const cross3 = ([x,y,z],[a,b,c]) => [y*c-z*b,z*a-x*c,x*b-y*a];
+    const unit = a => scale(a,1/(Math.hypot(...a)||1));
+    const colorMix = (rgb, light) => 'rgb(' + rgb.map(c => Math.min(255,Math.round(c*light))).join(',') + ')';
+    const skin = [190,131,100], shirt = [48,111,101], pants = [42,60,78], sole = [236,233,218];
+    const joints = ['hip','shoulder','lk','rk','lf','rf','le','re','lh','rh'];
+    const light = unit([-.35,.85,.58]);
+    const rings = Array.from({length:10},(_,i) => [Math.cos(i*Math.PI/5),Math.sin(i*Math.PI/5)]);
+  
+    function draw(canvas, pose, yaw, liftCamera = .32) {
       const ctx = canvas.getContext('2d');
-      const lerp = (a,b) => a.map((v,i) => v + (b[i] - v) * fraction);
-      const point = ([x,y,z]) => [21 + x + z * 0.83, 215 - y + z * 0.23];
-      const joints = {};
-      for (const key of ['hip','shoulder','lk','rk','lf','rf','le','re','lh','rh']) {
-        const [x,y,z] = lerp(from[key], to[key]);
-        joints[key] = [x, y + (from.rise || 0)*(1-fraction) + (to.rise || 0)*fraction, z];
+      const target = [139, pose.stageHeight, 0];
+      const cameraSide = [Math.cos(yaw),0,Math.sin(yaw)];
+      const cameraDepth = [Math.sin(yaw)*Math.cos(liftCamera),Math.sin(liftCamera),-Math.cos(yaw)*Math.cos(liftCamera)];
+      const cameraUp = cross3(cameraSide,cameraDepth);
+      const faces = [];
+      function project(world) {
+        const p = minus(world,target);
+        const depth = dot(p,cameraDepth);
+        const zoom = 410/(350-depth);
+        return [220+dot(p,cameraSide)*zoom,149-dot(p,cameraUp)*zoom,depth];
       }
-      const {hip, shoulder} = joints;
-      const roll = (from.roll || 0)*(1-fraction) + (to.roll || 0)*fraction;
-      const arch = (from.arch || 0)*(1-fraction) + (to.arch || 0)*fraction;
-      const [dx,dy] = [shoulder[0]-hip[0], shoulder[1]-hip[1]];
-      const length = Math.hypot(dx,dy);
-      const neck = [shoulder[0]+dx/length*8, shoulder[1]+dy/length*8, shoulder[2]];
-      const head = [neck[0]+dx/length*12,neck[1]+dy/length*12,neck[2]];
-      function line(points, color, width) {
-        ctx.beginPath();
-        points.forEach((p,i) => i ? ctx.lineTo(...point(p)) : ctx.moveTo(...point(p)));
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.lineJoin = ctx.lineCap = 'round';
-        ctx.stroke();
+      function polygon(points, color, lit = true) {
+        const projected = points.map(project);
+        const depth = projected.reduce((sum,p) => sum+p[2],0)/projected.length;
+        const normal = unit(cross3(minus(points[1],points[0]),minus(points[2],points[0])));
+        if (lit && dot(normal,cameraDepth) < 0) return;
+        faces.push({depth,points:projected,color:colorMix(color,lit ? .72+.34*Math.max(0,dot(normal,light)) : 1)});
       }
-      function circle(pos, radius, color) {
-        ctx.beginPath();
-        ctx.arc(...point(pos),radius,0,Math.PI*2);
-        ctx.fillStyle = color;
-        ctx.fill();
+      function mesh(a,b,profile,color,basis) {
+        const axis = unit(minus(b,a));
+        if (!Math.hypot(...axis)) return;
+        const u = unit(cross3(axis,basis || (Math.abs(axis[1]) < .9 ? [0,1,0] : [1,0,0])));
+        const v = cross3(axis,u);
+        let previous;
+        for (const [t,r,w=r] of profile) {
+          const center = plus(a,scale(minus(b,a),t));
+          const ring = rings.map(([cos,sin]) => plus(center,plus(scale(u,cos*r),scale(v,sin*w))));
+          if (previous) for (let i=0;i<ring.length;i++) {
+            const next = (i+1)%ring.length;
+            polygon([previous[i],previous[next],ring[next],ring[i]],color);
+          }
+          previous = ring;
+        }
       }
-      function shape(points,color) {
+      function limb(a,b,start,end,color) {
+        mesh(a,b,[[-.13,.1],[0,start*.78],[.13,start],[.76,end*1.16],[1,end*.78],[1.12,.1]],color);
+      }
+      function orb(center,axis,length,width,depth,color) {
+        const a = minus(center,scale(axis,length)), b = plus(center,scale(axis,length));
+        mesh(a,b,[[0,.1],[.12,width*.65,depth*.65],[.32,width*.94,depth*.94],[.56,width,depth],
+          [.76,width*.86,depth*.86],[.92,width*.5,depth*.5],[1,.1]],color);
+      }
+      function floor(points,color) { polygon(points,color,false); }
+  
+      ctx.fillStyle = '#eaf2ef';
+      ctx.fillRect(0,0,440,280);
+      // De mat en schaduw liggen op een vast grondvlak, los van het figuur.
+      // Teken ze eerst om te voorkomen dat diepte-sortering ze over de voeten legt.
+      function paintFace({points,color}) {
         ctx.beginPath();
-        points.forEach((p,i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p));
+        points.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
         ctx.closePath();
         ctx.fillStyle = color;
         ctx.fill();
       }
-      function oval(p, radiusX, radiusY, angle, color) {
-        ctx.beginPath();
-        ctx.ellipse(...point(p), radiusX, radiusY, angle, 0, Math.PI*2);
-        ctx.fillStyle = color;
-        ctx.fill();
-      }
-      function muscle(a,b,fromWidth,toWidth,color) {
-        const [x,y] = point(a), [endX,endY] = point(b);
-        const vx = endX-x, vy = endY-y;
-        const length = Math.hypot(vx,vy) || 1;
-        const nx = -vy/length, ny = vx/length;
-        shape([[x+nx*fromWidth,y+ny*fromWidth],[endX+nx*toWidth,endY+ny*toWidth],
-          [endX-nx*toWidth,endY-ny*toWidth],[x-nx*fromWidth,y-ny*fromWidth]],color);
-        circle(b,toWidth,color);
-      }
+      floor([[20,0,-53],[260,0,-53],[260,0,53],[20,0,53]],[191,214,207]);
+      floor([[21,.1,-52],[259,.1,-52],[259,.1,-49],[21,.1,-49]],[220,235,229]);
+      floor(rings.map(([x,z]) => [pose.hip[0]+x*Math.max(20,Math.abs(pose.shoulder[0]-pose.hip[0])),.2,pose.hip[2]+z*22]),[175,201,194]);
+      faces.splice(0).forEach(paintFace);
   
-      ctx.fillStyle = '#eef4f3';
-      ctx.fillRect(0,0,310,242);
-      shape([[23,-3,-40],[259,-3,-40],[259,-3,40],[23,-3,40]].map(point),'#a2beb7');
-      shape([[23,0,-40],[259,0,-40],[259,0,40],[23,0,40]].map(point),'#ccdeda');
-      line([[30,0,-35],[252,0,-35],[252,0,35]],'#e3efec',1);
-      line([[Math.min(hip[0],shoulder[0]),0,0],[Math.max(hip[0],shoulder[0]),0,0]],'rgba(36,67,62,.13)',13);
-      if (from.ball && to.ball) {
-        const ball = lerp(from.ball,to.ball);
-        circle(ball,ball[3],'#a55633');
-        oval([ball[0]-ball[3]*.23,ball[1]+ball[3]*.26,ball[2]],
-          ball[3]*.55,ball[3]*.39,-.55,'#c78153');
+      const shift = pose.rise || 0;
+      const body = Object.fromEntries(joints.map(key => [key,plus(pose[key],[0,shift,0])]));
+      const {hip,shoulder} = body;
+      const axis = unit(minus(shoulder,hip));
+      const turn = (pose.roll || 0)*Math.PI/2;
+      const side = unit(plus(scale([0,0,1],Math.cos(turn)),scale(cross3(axis,[0,0,1]),-Math.sin(turn))));
+      const spine = plus(scale(plus(hip,shoulder),.5),[0,pose.arch || 0,0]);
+      const neck = plus(shoulder,scale(axis,9));
+      const head = plus(neck,scale(axis,11));
+      const facing = unit(cross3(side,axis));
+      const sternum = plus(spine,scale(facing,2));
+      if (pose.ball) {
+        const [x,y,z,r] = pose.ball;
+        orb([x,y,z],[0,1,0],r,r,r,[179,101,58]);
       }
-      const origin = (p, width, sign) => [p[0],p[1]-sign*width*roll,p[2]+sign*width*(1-Math.abs(roll))];
-      function leg(side,sign,pants,shoe) {
-        const knee = joints[side+'k'], ankle = joints[side+'f'];
-        const root = origin(hip,9,sign);
-        muscle(root,knee,8.5,4.7,pants);
-        muscle(knee,ankle,5.1,2.9,pants);
-        const grounded = ankle[1]<9;
-        const toes = [ankle[0]+(grounded ? 9 : ankle[0]<knee[0] ? -8 : 8),
-          grounded ? Math.max(2,ankle[1]-1) : ankle[1]-3, ankle[2]+sign*2];
-        line([ankle,toes],shoe,7);
-        line([[ankle[0],ankle[1]-2,ankle[2]],[toes[0],toes[1]-2,toes[2]]],'#faf7f1',2);
+      orb(hip,axis,10,12,10,pants);
+      mesh(hip,sternum,[[0,11,9],[.45,12,10],[1,11,9]],shirt,side);
+      mesh(sternum,shoulder,[[0,11,9],[.48,15,10],[1,13,9],[1.19,.1]],shirt,side);
+      limb(shoulder,neck,5,4,skin);
+      orb(head,axis,11,8.5,9,skin);
+      const hair = plus(plus(head,scale(axis,3)),scale(facing,-3));
+      orb(hair,axis,8,7.8,8,[60,45,38]);
+      for (const [key,sign] of [['l',-1],['r',1]]) {
+        const knee = body[key+'k'], ankle = body[key+'f'];
+        const elbow = body[key+'e'], wrist = body[key+'h'];
+        const shoulderJoint = plus(shoulder,scale(side,sign*12));
+        limb(plus(hip,scale(side,sign*9)),knee,8.2,4.7,pants);
+        limb(knee,ankle,5.1,3.2,pants);
+        const low = ankle[1]<10;
+        const shoeDir = low ? [1,-.18,sign*.08] : unit(plus(scale(unit(minus(ankle,knee)),.65),[.48,-.17,0]));
+        const foot = plus(ankle,scale(shoeDir,4));
+        orb(plus(foot,[0,-1.7,0]),unit(shoeDir),7,3.7,2.4,sole);
+        orb(foot,unit(shoeDir),7,3.6,3.2,[94,128,112]);
+        limb(shoulderJoint,elbow,4.8,3.3,skin);
+        limb(elbow,wrist,3.8,2.3,skin);
+        limb(shoulderJoint,plus(shoulderJoint,scale(minus(elbow,shoulderJoint),.38)),6,4.6,shirt);
+        orb(wrist,unit(minus(wrist,elbow)),4.5,2.7,2.6,skin);
       }
-      function arm(side,sign,skin,shirt) {
-        const elbow = joints[side+'e'], wrist = joints[side+'h'];
-        const root = origin(shoulder,12,sign);
-        const sleeve = root.map((n,i) => n+(elbow[i]-n)*.36);
-        muscle(root,elbow,4.8,3.2,skin);
-        muscle(elbow,wrist,3.5,2.2,skin);
-        muscle(root,sleeve,5.9,4.5,shirt);
-        circle(wrist,3.4,skin);
-      }
-      leg('l',-1,'#384a58','#768b7e');
-      arm('l',-1,'#af795b','#43625d');
-      const waist = [(hip[0]+shoulder[0])/2,(hip[1]+shoulder[1])/2+arch,(hip[2]+shoulder[2])/2];
-      circle(hip,11,'#283d4b');
-      muscle(hip,waist,10,9,'#49685f');
-      circle(shoulder,12,'#49685f');
-      muscle(waist,shoulder,9.3,12,'#49685f');
-      const top = ([x,y,z]) => [x,y+4,z-4];
-      line([top(hip),top(waist),top(shoulder)],'#637e70',3);
-      line([shoulder,neck], '#b77f62', 7);
-      const headAngle = Math.atan2(-dy,dx);
-      oval(head,11,8.7,headAngle,'#c18a68');
-      const hair = [head[0]+dx/length*2,head[1]+dy/length*2,head[2]-4];
-      oval(hair,9.5,6.2,headAngle,'#473930');
-      circle([head[0]-dx/length*1.5,head[1]-dy/length*1.5,head[2]+5],2.2,'#ac7658');
-      leg('r',1,'#283d4b','#486358');
-      arm('r',1,'#c88e6b','#49685f');
-      if (from.prop === 'weight') circle(lerp(joints.lh,joints.rh),7,'#ad5429');
-      if (from.prop === 'weights') {
-        circle(joints.lh,5,'#ad5429');
-        circle(joints.rh,5,'#ad5429');
-      }
-      if (from.prop === 'band' || from.prop === 'stick') line([joints.lh,joints.rh],'#ad5429',4);
+      if (pose.prop === 'weight') orb(scale(plus(body.lh,body.rh),.5),[0,1,0],6,7,7,[177,89,52]);
+      if (pose.prop === 'weights') for (const hand of [body.lh,body.rh]) orb(hand,[0,1,0],6,5,5,[177,89,52]);
+      if (pose.prop === 'band' || pose.prop === 'stick') limb(body.lh,body.rh,2,2,[177,89,52]);
+      faces.sort((a,b) => a.depth-b.depth).forEach(paintFace);
     }
   
-    function mount(view) {
+    // Monotone kubische interpolatie: vloeiende overgangen zonder uitschieten voorbij een houding.
+    function between(a,b,before,after,t) {
+      const delta = b-a;
+      function tangent(left,right) {
+        return left*right > 0 ? 2*left*right/(left+right) : 0;
+      }
+      const start = tangent(a-before,delta), end = tangent(delta,after-b);
+      return a+t*(start+t*(3*delta-2*start-end+t*(start+end-2*delta)));
+    }
+    function animatedPose(poses, progression, loop, reduced) {
+      const order = loop || poses.length<3 ? poses : [...poses,...poses.slice(1,-1).reverse()];
+      const count = order.length;
+      const i = Math.floor(progression)%count;
+      const t = reduced ? 0 : progression%1;
+      const a=order[i], b=order[(i+1)%count], before=order[(i+count-1)%count], after=order[(i+2)%count];
+      const blend = (v,w,x,y) => between(v,w,x,y,t);
+      const result = {...a};
+      for (const key of joints) result[key] = a[key].map((v,j) => blend(v,b[key][j],before[key][j],after[key][j]));
+      for (const key of ['roll','arch','rise']) result[key] = blend(a[key]||0,b[key]||0,before[key]||0,after[key]||0);
+      if (a.ball && b.ball) result.ball = a.ball.map((v,j) => blend(v,b.ball[j],before.ball?.[j]??v,after.ball?.[j]??b.ball[j]));
+      return result;
+    }
+  
+    function mount(view, workout) {
       close();
       const button = view.querySelector('[data-core-guide]');
-      button.onclick = () => show(view, button);
+      button.onclick = () => show(view, button, workout);
     }
   
-    function show(view, opener) {
+    function show(view, opener, workout) {
       if (!dialog || !dialog.isConnected) {
         dialog = document.createElement('dialog');
         dialog.setAttribute('aria-labelledby','core-guide-title');
-        let group = '';
-        const options = exercises.map(({name,group: next},i) => {
-          let start = '';
-          if (group !== next) {
-            start = (group ? '</optgroup>' : '') + '<optgroup label="' + escape(next) + '">';
-            group = next;
-          }
-          return start + '<option value="' + i + '">' + escape(name) + '</option>';
-        }).join('') + '</optgroup>';
+        const groups = [...new Set(exercises.map(exercise => exercise.group))];
         dialog.innerHTML = `
-          <div class="row between">
+          <div class="row between" style="position:sticky;top:0;z-index:1;background:#fff;padding-bottom:4px">
             <h2 id="core-guide-title">Oefeningenuitleg</h2>
             <button type="button" data-guide-close autofocus>Sluiten</button>
           </div>
-          <p>${exercises.length} oefeningen · originele animaties van maximaal 10 seconden</p>
-          <label for="core-guide-exercise">Kies een oefening</label>
-          <select id="core-guide-exercise" style="width:100%;margin-bottom:12px">${options}</select>
-          <h3 data-guide-name></h3>
-          <canvas width="310" height="242" style="display:block;width:min(100%,360px);height:auto;margin:8px auto;border-radius:12px" aria-hidden="true"></canvas>
+          <details data-guide-picker open style="margin-block:12px">
+            <summary style="cursor:pointer;font-weight:700">Zoek een oefening</summary>
+            <div class="row" style="align-items:end;flex-wrap:wrap;gap:8px;margin-block:8px">
+              <div style="flex:2 1 190px;min-width:0">
+                <label for="core-guide-search">Naam of trefwoord</label>
+                <input id="core-guide-search" type="search" placeholder="Bijv. zijplank of bal" autocomplete="off" style="width:100%">
+              </div>
+              <div style="flex:1 1 145px;min-width:0">
+                <label for="core-guide-group">Groep</label>
+                <select id="core-guide-group" style="width:100%">
+                  <option value="all">Alle oefeningen</option>
+                  <option value="workout">Jouw 8 oefeningen</option>
+                  ${groups.map(group => '<option>' + escape(group) + '</option>').join('')}
+                </select>
+              </div>
+            </div>
+            <p data-guide-count role="status" style="margin:5px 0"></p>
+            <ul data-guide-results aria-label="Oefeningen" style="margin:0;padding:0;list-style:none;max-height:160px;overflow:auto"></ul>
+          </details>
+          <h3 data-guide-name tabindex="-1" style="margin:12px 0 6px;overflow-wrap:anywhere"></h3>
+          <canvas width="440" height="280" style="display:block;width:min(100%,440px);height:auto;margin:8px auto;border-radius:12px" aria-hidden="true"></canvas>
+          <div class="row" role="group" aria-label="Kijkhoek" style="flex-wrap:wrap;gap:6px;margin-block:8px">
+            <button type="button" class="small" data-guide-angle="0" aria-pressed="false">Zijkant</button>
+            <button type="button" class="small" data-guide-angle="1" aria-pressed="true">Schuin</button>
+            <button type="button" class="small" data-guide-angle="2" aria-pressed="false">Andere kant</button>
+          </div>
           <div class="row" style="flex-wrap:wrap">
-            <button type="button" class="primary" data-guide-play>Speel animatie met spraak</button>
+            <button type="button" class="primary" data-guide-play>Speel 3D-animatie met spraak</button>
             <button type="button" data-guide-step>Volgende houding</button>
           </div>
           <p role="status" data-guide-status></p>
           <ol style="padding-inline-start:24px"><li data-guide-start></li><li data-guide-move></li></ol>`;
         view.append(dialog);
         const panel = dialog;
-        const select = panel.querySelector('select');
+        const picker = panel.querySelector('[data-guide-picker]');
+        const search = panel.querySelector('input');
+        const filter = panel.querySelector('select');
+        const results = panel.querySelector('[data-guide-results]');
+        const heading = panel.querySelector('[data-guide-name]');
+        const angles = [...panel.querySelectorAll('[data-guide-angle]')];
         panel.querySelector('[data-guide-close]').onclick = close;
         const play = dialog.querySelector('[data-guide-play]');
         const step = dialog.querySelector('[data-guide-step]');
@@ -357,8 +406,25 @@
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
         const speech = window.speechSynthesis;
         speech?.getVoices();
-        let poseIndex = 0;
-        const label = 'Speel animatie met spraak';
+        let exercise = workout[0] ?? 0;
+        let poseIndex = 0, stageHeight, displayedPose, angle = 1;
+        const cameras = [[0,.23],[.59,.38],[2.5,.4]];
+        const label = 'Speel 3D-animatie met spraak';
+        function display(pose) {
+          displayedPose = pose;
+          draw(canvas,{...pose,stageHeight},...cameras[angle]);
+        }
+        for (const [index,button] of angles.entries()) {
+          button.classList.toggle('primary',index===angle);
+          button.onclick = () => {
+            angle = index;
+            for (const item of angles) {
+              item.setAttribute('aria-pressed',String(item===button));
+              item.classList.toggle('primary',item===button);
+            }
+            display(displayedPose);
+          };
+        }
         const noVoice = 'Nederlandse spraak is niet beschikbaar op dit apparaat. Lees de stappen hieronder.';
         function reset() {
           stop();
@@ -368,19 +434,53 @@
         function selectExercise() {
           reset();
           poseIndex = 0;
-          const [poses, setup, movement] = demos[select.value];
-          dialog.querySelector('[data-guide-name]').textContent = exercises[select.value].name;
+          const [poses, setup, movement] = demos[exercise];
+          stageHeight = Math.max(105,...poses.map(p => Math.max(p.shoulder[1]+24,p.lh[1],p.rh[1])+(p.rise||0)))/2;
+          heading.textContent = exercises[exercise].name;
           dialog.querySelector('[data-guide-start]').textContent = setup;
           dialog.querySelector('[data-guide-move]').textContent = movement;
           step.hidden = poses.length < 2;
-          draw(canvas,poses[0]);
+          display(poses[0]);
         }
-        select.onchange = selectExercise;
+        const normalize = value => value.toLocaleLowerCase('nl').normalize('NFD')
+          .replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+        const aliases = {10:'burpee',17:'core buikspieren',27:'mountain climber knie',33:'push up pushup',34:'push up pushup rotatie',47:'single leg deadlift balans'};
+        const searchIndex = exercises.map(({name,group},i) => normalize(name+' '+group+' '+(aliases[i]||'')));
+        function showMatches() {
+          const words = normalize(search.value).split(' ').filter(Boolean);
+          const choice = filter.value;
+          const hits = exercises.map((_,i) => i).filter(i =>
+            (choice === 'all' || (choice === 'workout' ? workout.includes(i) : exercises[i].group === choice)) &&
+            words.every(word => searchIndex[i].includes(word)));
+          panel.querySelector('[data-guide-count]').textContent =
+            hits.length ? hits.length + (hits.length === 1 ? ' oefening' : ' oefeningen') : 'Geen oefeningen gevonden.';
+          results.innerHTML = hits.map(i =>
+            '<li style="margin-bottom:4px"><button type="button" data-guide-result="'+i+'" style="width:100%;text-align:left;overflow-wrap:anywhere"'+
+            (i===exercise ? ' aria-current="true"' : '')+'>'+escape(exercises[i].name)+'</button></li>').join('');
+          results.scrollTop = 0;
+        }
+        search.oninput = () => {
+          if (filter.value === 'workout') filter.value = 'all';
+          showMatches();
+        };
+        filter.onchange = showMatches;
+        results.onclick = event => {
+          const result = event.target.closest('[data-guide-result]');
+          if (!result) return;
+          exercise = Number(result.dataset.guideResult);
+          selectExercise();
+          showMatches();
+          picker.open = false;
+          heading.focus({preventScroll:true});
+          panel.scrollTop = 0;
+        };
+        filter.value = workout.length ? 'workout' : 'all';
+        showMatches();
         step.onclick = () => {
           reset();
-          const [poses] = demos[select.value];
+          const [poses] = demos[exercise];
           poseIndex = (poseIndex + 1) % poses.length;
-          draw(canvas,poses[poseIndex]);
+          display(poses[poseIndex]);
           status.textContent = 'Houding ' + (poseIndex + 1) + ' van ' + poses.length;
         };
         play.onclick = () => {
@@ -389,7 +489,8 @@
             status.textContent = 'Animatie gestopt.';
             return;
           }
-          const [poses] = demos[select.value];
+          const [poses] = demos[exercise];
+          display(poses[0]);
           let voiceError = false;
           status.textContent = 'Animatie speelt.';
           if (speech && window.SpeechSynthesisUtterance) {
@@ -400,7 +501,7 @@
               || voices.find(item => natural.test(item.name))
               || voices.find(sameRegion) || voices[0];
             if (voice) {
-              speaking = new SpeechSynthesisUtterance(narration[select.value]);
+              speaking = new SpeechSynthesisUtterance(narration[exercise]);
               speaking.lang = voice.lang.replace('_','-');
               speaking.voice = voice;
               speaking.rate = 1;
@@ -423,19 +524,15 @@
             reset();
             status.textContent = voiceError ? noVoice : 'Animatie afgelopen.';
           }, duration);
+          const forward = cyclic.has(exercise);
+          let lastFrame = -Infinity;
           function tick(now) {
             if (!panel.open || !panel.isConnected) { stop(); return; }
-            const time = now - start;
-            // Toon kort de uitgangshouding en speel daarna één volledige bewegingscyclus.
-            const span = Math.max(0, time - 850);
-            const forward = cyclic.has(Number(select.value));
-            const cycleLength = forward ? poses.length : Math.max(1, 2 * (poses.length - 1));
-            const position = Math.min(span / 780, cycleLength) % cycleLength;
-            const cycle = forward || position <= poses.length - 1 ? position : cycleLength - position;
-            poseIndex = Math.floor(cycle);
-            const fraction = cycle - poseIndex;
-            draw(canvas, poses[poseIndex], poses[(poseIndex + 1) % poses.length],
-              reduced.matches ? 0 : (1 - Math.cos(fraction * Math.PI)) / 2);
+            if (poses.length > 1 && now-lastFrame >= 1000/60-1) {
+              lastFrame = now;
+              const progression = Math.max(0,now-start-750)/1080;
+              display(animatedPose(poses,progression,forward,reduced.matches));
+            }
             frame = requestAnimationFrame(tick);
           }
           frame = requestAnimationFrame(tick);
@@ -551,7 +648,7 @@
             <ol class="core-list">${selected.map(i => `<li data-core-exercise><strong>${esc(exercises[i].name)}</strong><small>${esc(exercises[i].group)}</small></li>`).join('')}</ol>
           </div>
         </div>`;
-        guide.mount(view);
+        guide.mount(view, selected);
         view.querySelector('[data-core-toggle]').onclick = () => {
           if (startedAt !== null) pause();
           else {
