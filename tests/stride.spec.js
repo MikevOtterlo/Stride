@@ -157,3 +157,38 @@ test('strength days follow the selected variant and can be restored in the plann
   await page.locator('[data-tab=plan]').click();
   await expect(page.getByRole('heading',{name:'Krachttraining A'})).toBeVisible();
 });
+
+test('clearing one activity’s times keeps the log entry and strength results',async ({page})=>{
+  const training={
+    id:'mixed',name:'Sprint en kracht',date:'2027-01-05',start:'',duration:60,type:'Baantraining',
+    sets:[{reps:2,distance:200}],strength:[{name:'Squat',sets:'2×3'}],
+    log:{feeling:'Goed',times:[['27,5','28']],targets:['27'],strength:['Techniek ging goed'],comment:'Frisse benen'}
+  };
+  const other={...training,id:'other',name:'Andere training'};
+  const weights=[{id:'set-1',exercise:'Squat',date:training.date,sets:2,reps:3,mode:'kg',kg:40,trainingId:training.id,exerciseIndex:0}];
+  await page.evaluate(snapshot=>localStorage.setItem('stride-online-v1',JSON.stringify(snapshot)),{
+    paces:{cols:[],rows:[]},trainings:[training,other],weights
+  });
+  await page.reload();
+  await page.locator('[data-tab=log]').click();
+  const entry=page.locator('article').filter({has:page.getByRole('heading',{name:training.name,exact:true})});
+  const clear=entry.getByRole('button',{name:'Tijden wissen'});
+  page.once('dialog',dialog=>dialog.dismiss());
+  await clear.click();
+  await expect(clear).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await clear.click();
+  await expect(clear).toHaveCount(0);
+  await expect(entry).toContainText('Frisse benen');
+  await expect(entry).toContainText('40 kg');
+  await expect(entry).toContainText('Doel: 27 s');
+
+  await page.reload();
+  await page.locator('[data-tab=log]').click();
+  await expect(clear).toHaveCount(0);
+  await entry.getByRole('button',{name:'Aanpassen'}).click();
+  await expect(page.locator('[data-log-set]').first()).toHaveValue('');
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('stride-online-v1')));
+  expect(saved.trainings).toEqual([{...training,log:{...training.log,times:[]}},other]);
+  expect(saved.weights).toEqual(weights);
+});
