@@ -4,12 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'account.js'
-      - 'index.html'
-      - 'sw.js'
-      - 'scripts/check-live.cjs'
-      - '.github/workflows/live-check.yml'
 
 permissions:
   contents: read
@@ -31,10 +25,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Confirm deployed version
         run: |
-          expected=$(grep -o '<title>[^<]*</title>' index.html | head -1)
-          test -n "$expected"
+          expected="name=\"stride-release\" content=\"$GITHUB_SHA\""
           for i in $(seq 1 36); do
-            if curl -fsSL --max-time 10 "https://mikevotterlo.github.io/Stride/?check=$(date +%s)" | grep -Fq "$expected"; then
+            if page=$(curl -fsSL --max-time 10 "https://mikevotterlo.github.io/Stride/?check=$(date +%s)") && grep -Fq "$expected" <<< "$page"; then
               echo "Expected STRIDE version deployed"
               exit 0
             fi

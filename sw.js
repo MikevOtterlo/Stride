@@ -1,5 +1,52 @@
-const CACHE='stride-online-v52';const ASSETS=['./','./index.html','./account.js','./team.js','./core.js','./stride-team.css?v=52','./manifest-trainer.json','./manifest.json','./icon.svg','./icon-192.png','./icon-512.png','./icon-180.png'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('stride-online-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==self.location.origin||!u.href.startsWith(self.registration.scope))return;const known=ASSETS.some(a=>new URL(a,self.registration.scope).href===u.href);if(!known&&e.request.mode!=='navigate')return;e.respondWith((async()=>{try{const r=await fetch(e.request);if(r.ok&&known){const c=await caches.open(CACHE);await c.put(e.request,r.clone())}return r}catch{const c=await caches.open(CACHE);return await c.match(e.request)||(e.request.mode==='navigate'?await c.match('./index.html'):null)||Response.error()}})())});
-self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(self.clients.openWindow(new URL('./?log='+encodeURIComponent(e.notification.data?.id||''),self.registration.scope).href))});
+const RELEASE = '__STRIDE_RELEASE__';
+const CACHE = 'stride-online-' + RELEASE;
+const SCOPE = self.registration.scope;
+const SHELL = new URL('./index.html', SCOPE).href;
+const ASSETS = new Set([
+  './index.html', './account.js', './team.js', './core.js', './stride-team.css',
+  './manifest.json', './manifest-trainer.json', './icon.svg',
+  './icon-180.png', './icon-192.png', './icon-512.png',
+].map(path => new URL(path, SCOPE).href));
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll([...ASSETS].map(url => new Request(url, {cache: 'reload'})));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(name =>
+      name.startsWith('stride-online-') && name !== CACHE
+    ).map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET' || !request.url.startsWith(SCOPE)) return;
+  const url = new URL(request.url);
+  const asset = url.origin + url.pathname;
+  const appNavigation = request.mode === 'navigate' && (asset === SCOPE || asset === SHELL);
+  if (!appNavigation && !ASSETS.has(asset)) return;
+
+  event.respondWith((async () => {
+    try {
+      return await fetch(request, {cache: 'no-cache'});
+    } catch {
+      const cache = await caches.open(CACHE);
+      return await cache.match(appNavigation ? SHELL : asset) || Response.error();
+    }
+  })());
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = new URL('./', SCOPE);
+  url.searchParams.set('log', event.notification.data?.id || '');
+  event.waitUntil(self.clients.openWindow(url.href));
+});

@@ -1,0 +1,50 @@
+name: STRIDE production Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stride-production-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+      - name: Package STRIDE and stamp the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir _site
+          cp index.html account.js team.js core.js stride-team.css sw.js manifest*.json icon* _site/
+          if [ -d generated_images ]; then cp -R generated_images _site/; fi
+          grep -q '__STRIDE_RELEASE__' _site/sw.js
+          sed -i "s/__STRIDE_RELEASE__/$GITHUB_SHA/g" _site/sw.js
+          sed -i "s|</title>|</title><meta name=\"stride-release\" content=\"$GITHUB_SHA\">|" _site/index.html
+          node --check _site/sw.js
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
