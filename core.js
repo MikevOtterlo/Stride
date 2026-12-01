@@ -549,11 +549,11 @@
     return {mount, close};
   }
 
-    const exercises = Object.entries(groups).flatMap(([group, names]) => names.map(name => ({group, name})));
+    const exercises = Object.entries(groups).flatMap(([group, names]) => names.map(name => ({group, name, requiresEquipment: /gewicht|medicinebal|elastiek|overhead squat/i.test(name)})));
     const count = 8, activeMs = 40000, cycleMs = 60000;
 
-    function shuffled() {
-      const ids = exercises.map((_, i) => i);
+    function shuffled(pool) {
+      const ids = [...pool];
       for (let i = ids.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [ids[i], ids[j]] = [ids[j], ids[i]];
@@ -563,17 +563,22 @@
 
     window.createStrideCore = function({escape: esc, currentKey}) {
       const guide = createCoreGuide(exercises, esc);
-      let selected = [], remaining = [], storageKey;
+      let selected = [], remaining = [], storageKey, allowEquipment = true;
       let elapsed = 0, startedAt = null, interval = null;
 
+      function eligible(index) {
+        return Number.isInteger(index) && index >= 0 && index < exercises.length &&
+          (allowEquipment || !exercises[index].requiresEquipment);
+      }
+
       function draw() {
+        const pool = exercises.map((_,i) => i).filter(eligible);
         selected = [];
         while (selected.length < count) {
-          const index = remaining.findIndex(i => !selected.includes(i));
-          if (index < 0) remaining = shuffled();
-          else selected.push(remaining.splice(index, 1)[0]);
+          if (!remaining.length) remaining = shuffled(pool.filter(i => !selected.includes(i)));
+          selected.push(remaining.shift());
         }
-        try { localStorage.setItem(storageKey, JSON.stringify({selected, remaining})); } catch {}
+        try { localStorage.setItem(storageKey, JSON.stringify({selected, remaining, allowEquipment})); } catch {}
       }
 
       function pause() {
@@ -590,10 +595,11 @@
         elapsed = 0;
         selected = [];
         remaining = [];
+        allowEquipment = true;
         try {
           const saved = JSON.parse(localStorage.getItem(key));
-          const validIds = ids => Array.isArray(ids) && new Set(ids).size === ids.length &&
-            ids.every(i => Number.isInteger(i) && i >= 0 && i < exercises.length);
+          allowEquipment = saved?.allowEquipment !== false;
+          const validIds = ids => Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(eligible);
           if (saved?.selected?.length === count && validIds(saved.selected) && validIds(saved.remaining)) {
             ({selected, remaining} = saved);
           }
@@ -626,6 +632,7 @@
         panel.querySelector('[data-core-toggle]').textContent = startedAt !== null ? 'Pauzeren' :
           finished ? 'Opnieuw starten' : elapsed ? 'Verdergaan' : 'Start timer';
         panel.querySelector('[data-core-draw]').disabled = startedAt !== null;
+        panel.querySelector('[data-core-equipment]').disabled = startedAt !== null;
         panel.querySelectorAll('[data-core-exercise]').forEach((item, i) => {
           if (!finished && i === index) item.setAttribute('aria-current', 'step');
           else item.removeAttribute('aria-current');
@@ -644,11 +651,28 @@
           </div>
           <div class="card">
             <div class="row between"><h2>Jouw 8 oefeningen</h2><button data-core-draw>Nieuwe oefeningen</button></div>
+            <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap;margin-block:8px">
+              <button type="button" class="small" role="switch" aria-checked="${allowEquipment}" aria-describedby="core-equipment-mode" data-core-equipment style="display:inline-flex;align-items:center;gap:8px">
+                <span aria-hidden="true" style="display:inline-flex;flex:none;width:32px;height:18px;border-radius:20px;align-items:center;background:${allowEquipment ? '#207457' : '#687588'};padding:2px;box-sizing:border-box;justify-content:${allowEquipment ? 'flex-end' : 'flex-start'}">
+                  <span style="display:block;width:14px;height:14px;border-radius:50%;background:#fff"></span>
+                </span>
+                Attributen toestaan
+              </button>
+              <small id="core-equipment-mode">${allowEquipment ? 'Lichaamsgewicht en attributen' : 'Alleen lichaamsgewicht'}</small>
+            </div>
             <p>Per oefening 40 seconden actief, gevolgd door 20 seconden rust.</p>
             <ol class="core-list">${selected.map(i => `<li data-core-exercise><strong>${esc(exercises[i].name)}</strong><small>${esc(exercises[i].group)}</small></li>`).join('')}</ol>
           </div>
         </div>`;
         guide.mount(view, selected);
+        view.querySelector('[data-core-equipment]').onclick = () => {
+          allowEquipment = !allowEquipment;
+          remaining = [];
+          elapsed = 0;
+          draw();
+          render(view);
+          view.querySelector('[data-core-equipment]').focus();
+        };
         view.querySelector('[data-core-toggle]').onclick = () => {
           if (startedAt !== null) pause();
           else {
