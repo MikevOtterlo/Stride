@@ -1,6 +1,6 @@
 /* STRIDE account and revision-aware synchronization. No privileged API keys. */
 window.createStrideAccount=function(A){
-  const guestKey='stride-online-v1', redirect='https://mikevotterlo.github.io/Stride/';
+  const guestKey='stride-online-v1', redirect=location.origin==='https://stride-nine-pied.vercel.app'?'https://stride-nine-pied.vercel.app/':'https://mikevotterlo.github.io/Stride/';
   const authUrl='https://troeznmuccuxvvnnhhtw.supabase.co', publicKey='sb_publishable_sSfTdY1kiidXgnT_bn6hUA_fgX63nfd';
   const oauthStorageKey='stride-social-oauth', oauthRedirect=redirect+'?auth=stride-oauth';
   const callbackUrl=new URL(location.href);

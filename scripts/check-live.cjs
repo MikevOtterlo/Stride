@@ -2,7 +2,7 @@
 // dedicated, empty test accounts supplied as GitHub Actions secrets.
 const { chromium, devices } = require('playwright');
 const assert = require('node:assert/strict');
-const URL='https://mikevotterlo.github.io/Stride/';
+const URL='https://stride-nine-pied.vercel.app/';
 const expectedTitle=require('node:fs').readFileSync('index.html','utf8').match(/<title>([^<]+)<\/title>/i)[1];
 async function verifyMobilePwa(browser){
   const context=await browser.newContext(devices['iPhone 13']);

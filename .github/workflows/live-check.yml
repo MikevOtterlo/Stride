@@ -27,7 +27,7 @@ jobs:
         run: |
           expected="name=\"stride-release\" content=\"$GITHUB_SHA\""
           for i in $(seq 1 36); do
-            if page=$(curl -fsSL --max-time 10 "https://mikevotterlo.github.io/Stride/?check=$(date +%s)") && grep -Fq "$expected" <<< "$page"; then
+            if page=$(curl -fsSL --max-time 10 "https://stride-nine-pied.vercel.app/?check=$(date +%s)") && grep -Fq "$expected" <<< "$page"; then
               echo "Expected STRIDE version deployed"
               exit 0
             fi

@@ -268,5 +268,5 @@ test('Deel app copies the production link', async ({ page, context }) => {
   await expect(page.getByRole('button', { name: 'Kopieer link', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Deel app', exact: true }).click();
   await expect(page.locator('#shareStatus')).toHaveText('Link gekopieerd.');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://mikevotterlo.github.io/Stride/');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://stride-nine-pied.vercel.app/');
 });
