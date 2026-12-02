@@ -130,14 +130,16 @@ test('trainer activation, publication, two linked athletes, feedback and team ca
   await enterMeet(outsider,'Privéwedstrijd','60 m');
   await expect(second.getByText('Indoor A',{exact:true})).toHaveCount(0);
 
+  await page.clock.setFixedTime(new Date('2027-01-21T10:00:00Z'));
   await page.locator('[data-tab=team]').click();
   await expect(page.locator('#stride-feedback-athlete option')).toHaveCount(2);
   await page.locator('#stride-feedback-athlete').selectOption({label:'Atleet Eén'});
-  await page.getByText(/Baantraining.*Goed/).click();
+  await page.getByRole('button',{name:'Dashboard van Atleet Eén'}).click();
+  await page.locator('#stride-athlete-dashboard summary').filter({hasText:/Baantraining.*Goed/}).click();
   await expect(page.getByText('De laatste serie ging beter.')).toBeVisible();
   await expect(page.getByText(/28,5 s/)).toBeVisible();
   await page.locator('#stride-feedback-athlete').selectOption({label:'Atleet Twee'});
-  await expect(page.getByText('Deze atleet heeft nog geen evaluaties opgeslagen.')).toBeVisible();
+  await expect(page.getByText('Geen trainingsevaluaties in deze periode.')).toBeVisible();
   await page.locator('[data-tab=race]').click();
   await expect(page.getByText('Atleet Eén · 400 m')).toBeVisible();
   await expect(page.getByText('Atleet Twee · 800 m')).toBeVisible();
@@ -168,7 +170,7 @@ test('trainer activation, publication, two linked athletes, feedback and team ca
   await expect(page.getByText('Atleet Twee · 800 m')).toBeVisible();
 });
 
-test('eight unique exercises, rotation through all 56 and all timer phases', async ({page}) => {
+test('eight unique exercises, rotation through all 55 and all timer phases', async ({page}) => {
   await setup(page,()=>({data:null}),null,'/',true);
   await page.locator('[data-tab=core]').click();
   const items=page.locator('[data-core-exercise] strong');
@@ -180,7 +182,7 @@ test('eight unique exercises, rotation through all 56 and all timer phases', asy
     names.forEach(name=>seen.add(name));
     if(i<6)await page.locator('[data-core-draw]').click();
   }
-  expect(seen.size).toBe(56);
+  expect(seen.size).toBe(55);
   await page.locator('[data-core-toggle]').click();
   await expect(page.locator('[data-core-time]')).toHaveText('00:40');
   await page.clock.fastForward(40000);
