@@ -1,7 +1,7 @@
 /* STRIDE Trainer, trainingsschema’s en wedstrijdkalender. */
 window.createStrideTeam = function createTeam(A) {
   const {escape: esc, fmtDate, dayObj, today} = A;
-  let user, api, coach, connected, roster = [], selected = '', feedback = [], meets = [], schedules = [];
+  let user, api, coach, connected, roster = [], selected = '', athleteLogs = new Map(), period = 28, meets = [], schedules = [];
   let version = 0, session = 0, pending = false, writing = false, ready = false, error = '', notice = '';
   let month = today().slice(0, 7), day = '', edit = null, lastPanel, lastHtml, publication;
 
@@ -17,7 +17,9 @@ window.createStrideTeam = function createTeam(A) {
     api = client;
     coach = connected = null;
     ready = pending = writing = false;
-    roster = feedback = meets = schedules = [];
+    athleteLogs.clear();
+    period = 28;
+    roster = meets = schedules = [];
     selected = error = notice = '';
     publication = edit = null;
     month = today().slice(0, 7);
@@ -47,12 +49,18 @@ window.createStrideTeam = function createTeam(A) {
       if (A.trainerMode() && coach && tab === 'team') {
         const linked = data(await db.from('stride_coach_links').select('athlete_id,athlete_name').order('athlete_name'));
         if (id !== version) return;
-        const athlete = linked.some(row => row.athlete_id === selected) ? selected : linked[0]?.athlete_id || '';
-        const logs = athlete ? data(await db.rpc('stride_team_feedback', {p_athlete: athlete})) : [];
-        if (id !== version) return;
         roster = linked;
-        selected = athlete;
-        feedback = logs.map(row => row.training);
+        selected = linked.some(row => row.athlete_id === selected) ? selected : linked[0]?.athlete_id || '';
+        const entries = [];
+        for (let i = 0; i < linked.length; i += 6) {
+          const batch = await Promise.all(linked.slice(i, i + 6).map(async row => {
+            const result = await db.rpc('stride_team_feedback', {p_athlete: row.athlete_id});
+            return [row.athlete_id, result.error ? null : result.data.map(item => item.training)];
+          }));
+          if (id !== version) return;
+          entries.push(...batch);
+        }
+        athleteLogs = new Map(entries);
       }
       if (A.trainerMode() && coach && tab === 'race') {
         const rows = data(await db.rpc('stride_team_races'));
@@ -110,13 +118,34 @@ window.createStrideTeam = function createTeam(A) {
       </form>`}${status()}</div>`;
   }
 
+  function recent(id) {
+    const start = dayObj(today());
+    start.setDate(start.getDate() - period + 1);
+    const from = A.dateKey(start);
+    return (athleteLogs.get(id) || []).filter(t => t?.date >= from && t.date <= today())
+      .sort((a,b) => b.date.localeCompare(a.date) || (b.start || '').localeCompare(a.start || ''));
+  }
+
+  function groupDashboard() {
+    return `<div class="card"><div class="row between"><h2>Groepsoverzicht</h2>
+      <label>Periode<select id="stride-dashboard-period">${[7,28,90].map(n => `<option value="${n}" ${n===period?'selected':''}>Afgelopen ${n} dagen</option>`).join('')}</select></label></div>
+      <ul class="team-list">${roster.map(row => {
+        const logs = recent(row.athlete_id), last = logs[0];
+        const description = !athleteLogs.get(row.athlete_id) ? (pending ? 'Laden…' : 'Gegevens niet beschikbaar') :
+          last ? logs.length+' geëvalueerd · '+fmtDate(last.date,{day:'numeric', month:'short'})+' · '+last.name+(last.log?.feeling?' · '+last.log.feeling:'') : 'Geen evaluaties in deze periode';
+        return `<li class="row between"><div><strong>${esc(row.athlete_name)}</strong><small>${esc(description)}</small></div>
+          <button data-dashboard-athlete="${esc(row.athlete_id)}" aria-label="Dashboard van ${esc(row.athlete_name)}">Bekijk dashboard</button></li>`;
+      }).join('')}</ul></div>`;
+  }
+
   function trainerView() {
     return `<div class="row between"><h1>Mijn atleten</h1><button data-team-action="refresh">Verversen</button></div>
       <div class="card"><h2>Koppelcode</h2><p>Laat je atleten deze code invullen bij Mijn trainer.</p>
       <label for="stride-code">Jouw code</label>
       <input id="stride-code" class="team-code" readonly value="${esc(coach.pairing_code.match(/.{1,8}/g).join('-'))}">
       <button data-team-action="copy">Kopieer code</button>${status()}</div>
-      <div class="card"><h2>Trainingsevaluaties</h2>${roster.length ? `
+      ${roster.length ? groupDashboard() : ''}
+      <div class="card" id="stride-athlete-dashboard" tabindex="-1"><h2>${selected ? 'Dashboard van '+esc(roster.find(row => row.athlete_id===selected)?.athlete_name || '') : 'Trainingsevaluaties'}</h2>${roster.length ? `
         <div class="row between"><label>Atleet<select id="stride-feedback-athlete">${roster.map(row => `
           <option value="${esc(row.athlete_id)}" ${row.athlete_id === selected ? 'selected' : ''}>${esc(row.athlete_name)}</option>`).join('')}</select></label>
           <button data-team-action="remove">Koppeling verbreken</button></div>
@@ -124,7 +153,9 @@ window.createStrideTeam = function createTeam(A) {
   }
 
   function feedbackMarkup() {
-    return feedback.length ? feedback.map(training => {
+    if (!athleteLogs.get(selected)) return pending ? '<p>Evaluaties laden…</p>' : '<p>Gegevens niet beschikbaar. Ververs om opnieuw te proberen.</p>';
+    const feedback = recent(selected);
+    return feedback.length ? `<p><strong>${feedback.length}</strong> ${feedback.length === 1 ? "geëvalueerde training" : "geëvalueerde trainingen"} in de afgelopen ${period} dagen</p>` + feedback.map(training => {
       const log = training.log || {};
       const date = typeof training.date === 'string' && !isNaN(dayObj(training.date)) ?
         fmtDate(training.date, {day:'numeric', month:'long', year:'numeric'}) : '';
@@ -149,7 +180,7 @@ window.createStrideTeam = function createTeam(A) {
         ${lifting ? `<h3>Kracht</h3><ul>${lifting}</ul>` : ''}
         ${!run && !lifting && !log.comment ? '<p>De atleet heeft het trainingsgevoel ingevuld.</p>' : ''}
       </details>`;
-    }).join('') : `<p>${pending ? 'Evaluaties laden…' : 'Deze atleet heeft nog geen evaluaties opgeslagen.'}</p>`;
+    }).join('') : `<p>${pending ? 'Evaluaties laden…' : 'Geen trainingsevaluaties in deze periode.'}</p>`;
   }
 
   function scheduleView() {
@@ -309,18 +340,27 @@ window.createStrideTeam = function createTeam(A) {
   });
 
   document.addEventListener('change', event => {
+    if (event.target.id === 'stride-dashboard-period') {
+      period = Number(event.target.value);
+      draw(true);
+      document.querySelector('#stride-dashboard-period')?.focus();
+      return;
+    }
     if (event.target.id !== 'stride-feedback-athlete') return;
     selected = event.target.value;
-    feedback = [];
-    version++;
-    pending = false;
-    void refresh();
-    draw();
+    draw(true);
+    document.querySelector("#stride-feedback-athlete")?.focus();
   });
 
   document.addEventListener('click', event => {
     const target = event.target.closest('button');
     if (!target) return;
+    if (target.dataset.dashboardAthlete) {
+      selected = target.dataset.dashboardAthlete;
+      draw(true);
+      document.querySelector('#stride-athlete-dashboard')?.focus();
+      return;
+    }
     const {teamAction:action,teamMonth,teamDay,teamImport,teamMeet} = target.dataset;
     if (teamImport && !A.trainerMode()) {
       const schedule = schedules.find(row => row.id === teamImport);
@@ -370,8 +410,8 @@ window.createStrideTeam = function createTeam(A) {
     if (action === 'remove' && selected && confirm('De koppeling met deze atleet verbreken?')) {
       void write(() => api.from('stride_coach_links').delete().eq('athlete_id',selected),'Koppeling verbroken.',() => {
         roster = roster.filter(row => row.athlete_id!==selected);
-        selected = '';
-        feedback = [];
+        athleteLogs.delete(selected);
+        selected = roster[0]?.athlete_id || '';
         meets = [];
       });
     }
