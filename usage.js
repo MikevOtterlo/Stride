@@ -14,7 +14,7 @@ window.strideUsage = (() => {
   const status = dialog.querySelector('[role=status]');
   const body = dialog.querySelector('tbody');
   dialog.querySelector('h2').textContent = 'Beheerdersdashboard';
-  dialog.querySelector('p').textContent = 'Het accountoverzicht bevat alle geregistreerde accounts, inclusief je eigen account.';
+  dialog.querySelector('p').textContent = 'Het dashboard toont uitsluitend accounts zonder beheerdersrechten en hun gebruik.';
   const overview = document.createElement('section');
   overview.innerHTML = `<div class="usage-metrics"></div><h3>Accounts</h3>
     <p>Een opening telt bij online aanmelden, laden of herladen van de app en bij terugkeer na 30 minuten op de achtergrond. De meting loopt vanaf 2 december 2026.</p>
