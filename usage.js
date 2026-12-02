@@ -11,6 +11,46 @@ window.strideUsage = (() => {
   const period = dialog.querySelector('select');
   const status = dialog.querySelector('[role=status]');
   const body = dialog.querySelector('tbody');
+  dialog.querySelector('h2').textContent = 'Beheerdersdashboard';
+  dialog.querySelector('p').textContent = 'Het accountoverzicht bevat alle geregistreerde accounts, inclusief je eigen account.';
+  const overview = document.createElement('section');
+  overview.innerHTML = `<div class="usage-metrics"></div><h3>Accounts</h3>
+    <p>Een opening telt bij online aanmelden, laden of herladen van de app en bij terugkeer na 30 minuten op de achtergrond. De meting loopt vanaf 2 december 2026.</p>
+    <label>Zoek een account <input type="search" placeholder="E-mailadres" autocomplete="off"></label>
+    <div class="usage-table"><table><thead><tr><th>E-mailadres</th><th>Aangemaakt</th><th>Openingen in periode</th><th>Laatste gemeten opening</th></tr></thead><tbody></tbody></table></div>
+    <h3>Gebruik per functie</h3><p>Dit overzicht telt het gebruik door accounts zonder beheerdersrechten.</p>`;
+  status.before(overview);
+  const metrics = overview.querySelector('.usage-metrics');
+  const accountBody = overview.querySelector('tbody');
+  const search = overview.querySelector('input');
+  const date = new Intl.DateTimeFormat('nl-NL',{dateStyle:'short',timeZone:'Europe/Amsterdam'});
+  const time = new Intl.DateTimeFormat('nl-NL',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Amsterdam'});
+  let accountsList = [], visit, away = 0;
+  function showAccounts() {
+    accountBody.replaceChildren();
+    for (const account of accountsList.filter(a=>(a.email || '').toLowerCase().includes(search.value.trim().toLowerCase()))) {
+      const row = accountBody.insertRow();
+      for (const value of [account.email || 'Geen e-mailadres',date.format(new Date(account.registered)),account.opens,
+        account.last_open ? time.format(new Date(account.last_open)) : 'Nog geen meting']) row.insertCell().textContent = value;
+    }
+    if (!accountBody.rows.length) {
+      const cell = accountBody.insertRow().insertCell();
+      cell.colSpan = 4;
+      cell.textContent = 'Geen accounts gevonden.';
+    }
+  }
+  search.oninput = showAccounts;
+  function sendVisit() {
+    if (client && visit && document.visibilityState === 'visible')
+      Promise.resolve(client.rpc('stride_open_app',{visit_id:visit})).catch(()=>{});
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) {away = Date.now();return;}
+    if (client && away && Date.now()-away >= 1800000) visit = crypto.randomUUID();
+    away = 0;
+    sendVisit();
+  });
+  window.addEventListener('online',sendVisit);
   let client, generation = 0, request = 0;
   function record(feature) {
     if (client && Object.hasOwn(labels,feature)) {
@@ -20,6 +60,12 @@ window.strideUsage = (() => {
   async function accountChanged(user, nextClient, start) {
     const current = ++generation;
     client = nextClient;
+    visit = user ? crypto.randomUUID() : null;
+    sendVisit();
+    accountsList = [];
+    search.value = '';
+    accountBody.replaceChildren();
+    metrics.replaceChildren();
     button.hidden = true;
     dialog.close();
     body.replaceChildren();
@@ -33,8 +79,24 @@ window.strideUsage = (() => {
     const current = generation, sequence = ++request;
     body.replaceChildren();
     status.textContent = 'Gegevens laden…';
-    const {data,error} = await client.rpc('stride_usage_report',{days:Number(period.value)});
+    const args = {days:Number(period.value)};
+    metrics.replaceChildren();
+    accountsList = [];
+    accountBody.replaceChildren();
+    const [{data,error},activity] = await Promise.all([client.rpc('stride_usage_report',args),client.rpc('stride_account_activity',args)]);
     if (current !== generation || sequence !== request) return;
+    if (!activity.error && Array.isArray(activity.data)) {
+      accountsList = activity.data;
+      const active = accountsList.filter(a=>Number(a.opens)>0).length;
+      const total = accountsList.reduce((n,a)=>n+Number(a.opens),0);
+      for (const [label,value] of [['Accounts',accountsList.length],['Actief in periode',active],['App-openingen',total]]) {
+        const card = document.createElement('div'), number = document.createElement('strong');
+        number.textContent = value;
+        card.append(number,label);
+        metrics.append(card);
+      }
+      showAccounts();
+    } else metrics.textContent = 'Accountoverzicht ophalen mislukt. Kies Vernieuwen.';
     if (error || !data?.length) {status.textContent = 'Ophalen mislukt. Probeer opnieuw.';return;}
     const accounts = Number(data[0].accounts);
     status.textContent = accounts + ' accounts buiten beheer. Ongebruikt betekent nul gemeten openingen in deze periode.';

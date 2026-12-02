@@ -179,3 +179,10 @@
   #nav.athlete-nav { grid-template-columns: repeat(9, minmax(max-content, 1fr)); }
   #nav button { padding-inline: 8px; }
 }
+
+#usageDialog {width:min(54rem,95vw);max-height:90dvh;overflow:auto}
+.usage-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin:1rem 0}
+.usage-metrics div {border:1px solid currentColor;border-radius:.65rem;padding:.65rem;font-size:.85rem}
+.usage-metrics strong {display:block;font-size:1.55rem}
+.usage-table {overflow-x:auto;margin:1rem 0 1.5rem}
+.usage-table th,.usage-table td {text-align:left;padding:.6rem;vertical-align:top}
