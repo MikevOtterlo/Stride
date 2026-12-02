@@ -8,7 +8,7 @@ if (!/^[0-9a-f]{40}$/i.test(release ?? '')) {
 const output = '_site';
 fs.mkdirSync(output, {recursive: true});
 for (const name of [
-  'index.html', 'account.js', 'team.js', 'core.js', 'stride-team.css', 'sw.js',
+  'index.html', 'account.js', 'usage.js', 'team.js', 'core.js', 'stride-team.css', 'sw.js',
   'manifest.json', 'manifest-trainer.json', 'icon.svg', 'icon-180.png',
   'icon-192.png', 'icon-512.png',
 ]) {

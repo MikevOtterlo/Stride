@@ -3,7 +3,7 @@ const CACHE = 'stride-online-' + RELEASE;
 const SCOPE = self.registration.scope;
 const SHELL = new URL('./index.html', SCOPE).href;
 const ASSETS = new Set([
-  './index.html', './account.js', './team.js', './core.js', './stride-team.css',
+  './index.html', './account.js', './usage.js', './team.js', './core.js', './stride-team.css',
   './manifest.json', './manifest-trainer.json', './icon.svg',
   './icon-180.png', './icon-192.png', './icon-512.png',
 ].map(path => new URL(path, SCOPE).href));
