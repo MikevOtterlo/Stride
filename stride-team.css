@@ -186,3 +186,5 @@
 .usage-metrics strong {display:block;font-size:1.55rem}
 .usage-table {overflow-x:auto;margin:1rem 0 1.5rem}
 .usage-table th,.usage-table td {text-align:left;padding:.6rem;vertical-align:top}
+.account-feature-list {display:grid;grid-template-columns:minmax(0,1fr) auto;max-width:34rem;gap:.45rem 1rem;margin:.5rem 0 1rem}
+.account-feature-list dd {margin:0;text-align:right;font-variant-numeric:tabular-nums}
