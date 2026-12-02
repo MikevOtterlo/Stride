@@ -349,6 +349,7 @@ function planningDays(trainings){
   ).join('');
 }
 
+let planningPeriod='upcoming';
 function render(){
   document.querySelectorAll('#nav button').forEach(b=>{
     b.classList.toggle('active',b.dataset.tab===tab);
@@ -363,11 +364,19 @@ function render(){
   if(tab==='core'){core?.render(v);return}
   if(tab==='today'){let monday=shift(selected,-((dayObj(selected).getDay()+6)%7)),ts=sortTs(scheduledTrainings().filter(t=>t.date===selected));v.innerHTML=`<div class="hero"><div><div class="eyebrow">${selected===today()?'Vandaag':'Jouw trainingsdag'}</div><h1>${esc(fmtDate(selected))}</h1><p>${ts.length?`${ts.length} training${ts.length!==1?'en':''} op het programma`:'Geen training gepland'}</p></div></div><div class="row between"><button class="small" data-week="-7">‹ Vorige week</button><button class="small" data-today>Vandaag</button><button class="small" data-week="7">Volgende week ›</button></div><div class="week">${Array.from({length:7},(_,i)=>{let d=shift(monday,i);return `<button class="day ${d===selected?'active':''}" data-day="${d}" aria-pressed="${d===selected}"><span>${fmtDate(d,{weekday:'short'})}</span><b>${dayObj(d).getDate()}</b><i class="dot ${scheduledTrainings().some(t=>t.date===d)?'':'nodot'}"></i></button>`}).join('')}</div>${trainingViewToggle()}${pendingReminderCard()}${ts.length?ts.map(trainingCard).join(''):''}`}
 else if(tab==='plan'){
-  const trainings=sortTs(scheduledTrainings()), date=today();
-  const upcoming=trainings.filter(t=>t.date>=date), past=trainings.filter(t=>t.date<date).reverse();
-  v.innerHTML=`<h1>Planning</h1>${trainingViewToggle()}
-    <h2>Komende trainingen</h2>${upcoming.length?planningDays(upcoming):'<div class="card empty">Geen komende trainingen.</div>'}
-    ${past.length?`<h2>Eerdere trainingen</h2>${planningDays(past)}`:''}`;
+  const date=today(), past=planningPeriod==='past';
+  const visible=sortTs(scheduledTrainings()).filter(t=>past?t.date<date:t.date>=date);
+  if(past) visible.reverse();
+  v.innerHTML=`<h1>Planning</h1><div class="variant-switch" role="group" aria-label="Trainingsperiode">
+    <button type="button" data-period="upcoming" aria-pressed="${!past}">Aankomend</button>
+    <button type="button" data-period="past" aria-pressed="${past}">Verleden</button>
+    </div>${trainingViewToggle()}<h2>${past?'Eerdere trainingen':'Komende trainingen'}</h2>
+    ${visible.length?planningDays(visible):'<div class="card empty">Geen '+(past?'eerdere':'komende')+' trainingen.</div>'}`;
+  v.querySelectorAll('[data-period]').forEach(button=>button.onclick=()=>{
+    planningPeriod=button.dataset.period;
+    render();
+    v.querySelector('[data-period="'+planningPeriod+'"]').focus({preventScroll:true});
+  });
 }
 else if(tab==='scheduleImport'){renderScheduleImport(v);team?.draw(true)}
 else if(tab==='pace'&&tableView==='weights'){renderWeights(v)}
