@@ -37,7 +37,11 @@ function mockBackend() {
       snapshots.set(key,{snapshot:body.p_snapshot,revision});
       return {data:revision};
     }
-    if (table === 'stride_team_feedback') {
+    if (table === "stride_athlete_plan") {
+      return {data:links.get(body.p_athlete)?.coach === key ?
+        (snapshots.get(body.p_athlete)?.snapshot.trainings || []).map(({log, ...training}) => ({...training,completed:!!log})) : null};
+    }
+    if (table === "stride_team_feedback") {
       if (links.get(body.p_athlete)?.coach!==key) return {data:[]};
       return {data:(snapshots.get(body.p_athlete)?.snapshot.trainings||[]).filter(t=>t.log).map(training=>({training}))};
     }
@@ -345,4 +349,58 @@ test('choosing U18/U20 updates an existing signed-in plan immediately',async ({p
   await page.locator('[data-tab=plan]').click();
   await expect(page.getByRole('heading',{name:'Kracht dinsdag'})).toBeVisible();
   await expect(page.getByText('vrijdag 15 januari',{exact:true})).toBeVisible();
+});
+
+test('own published planning, independent filters and read-only linked athlete perspective', async ({page}) => {
+  const backend = mockBackend();
+  const training = (id,name,date) => ({id,name,date,type:'Baan',start:'18:00',sets:[{distance:200,reps:3}]});
+  const today = training('a','Vandaag op de baan','2027-01-05');
+  const tomorrow = training('b','Morgen op de baan','2027-01-06');
+  const privateTraining = training('private','Planning van een andere atleet','2027-01-05');
+  backend('coach','stride_enable_coach','rpc',{p_name:'Trainer Test',p_confirm:true});
+  const code = backend('coach','stride_coaches','read').data.pairing_code;
+  backend('athlete','stride_join_coach','rpc',{p_name:'Atleet Test',p_code:code});
+  backend('coach','stride_coach_schedules','insert',{id:'own',title:'Eigen upload',trainings:[today,tomorrow]});
+  backend('another-coach','stride_coach_schedules','insert',{id:'other',title:'Andere upload',trainings:[privateTraining]});
+  const snapshot = {paces:{cols:[],rows:[]},trainings:[today,tomorrow]};
+  backend('athlete','stride_save_snapshot','rpc',{p_snapshot:snapshot});
+  await setup(page,backend,'coach','/?trainer=1');
+  const group = page.locator('#stride-group-training');
+  const athlete = page.locator('#stride-athlete-dashboard');
+  const own = group.getByText('Morgen op de baan',{exact:true});
+  const personal = athlete.getByText('Morgen op de baan',{exact:true});
+  await expect(own).toBeVisible();
+  await expect(personal).toBeVisible();
+  await expect(group.getByText(/Eigen upload/).first()).toBeVisible();
+  await expect(page.getByText('Planning van een andere atleet')).toHaveCount(0);
+  await group.getByRole('button',{name:'Vandaag',exact:true}).click();
+  await expect(own).toHaveCount(0);
+  await expect(personal).toBeVisible();
+  await athlete.getByRole('button',{name:'Vandaag',exact:true}).click();
+  await expect(personal).toHaveCount(0);
+  await athlete.getByRole('button',{name:'Altijd',exact:true}).click();
+  await expect(personal).toBeVisible();
+  await athlete.getByRole('button',{name:'Bekijk als atleet'}).click();
+  await expect(page.getByText('Atleetperspectief · alleen-lezen')).toBeVisible();
+  const preview = page.locator('#view');
+  await expect(preview.getByText('Vandaag op de baan',{exact:true})).toBeVisible();
+  await expect(preview.getByText('Morgen op de baan',{exact:true})).toHaveCount(0);
+  await expect(preview.locator('form, [data-edit], [data-log], [data-add], [data-team-import]')).toHaveCount(0);
+  await preview.getByRole('button',{name:'Altijd',exact:true}).click();
+  await expect(preview.getByText('Morgen op de baan',{exact:true})).toBeVisible();
+  for (const width of [320,390,768,1280]) {
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await preview.getByRole('button',{name:'Terug naar trainer'}).click();
+  await expect(athlete.getByRole('heading',{name:'Dashboard van Atleet Test'})).toBeVisible();
+  await expect(group.getByRole('button',{name:'Vandaag',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(personal).toBeVisible();
+  await athlete.getByRole('button',{name:'Bekijk als atleet'}).click();
+  await expect(preview.getByText('Vandaag op de baan',{exact:true})).toBeVisible();
+  backend('athlete','stride_coach_links','delete','athlete');
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await expect(preview.getByText('Atleetperspectief · alleen-lezen')).toHaveCount(0);
+  await expect(athlete.getByText('Er zijn nog geen atleten gekoppeld.')).toBeVisible();
+  expect(backend('athlete','stride_user_data','read').data.snapshot).toEqual(snapshot);
 });

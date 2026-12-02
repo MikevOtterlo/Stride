@@ -497,7 +497,7 @@ async function enable(){if(!('Notification'in window)){alert('Deze browser onder
 async function tick(){if(trainerMode||reminderBusy||cloud?.isLoading())return;reminderBusy=true;try{let now=Date.now();for(let t of sortTs(scheduledTrainings())){let at=schedule(t);if(t.log||db.notified.includes(t.id)||!(at<=now&&now-at<6*3600000))continue;let delivered=false,hasPush=false;try{hasPush=server&&sw&&!!(await sw.pushManager.getSubscription())}catch{}if(!hasPush&&'Notification'in window&&Notification.permission==='granted'){try{if(sw)await sw.showNotification('Hoe ging je training?',{body:t.name+' · Vul je resultaten in.',tag:t.id,data:{id:t.id}});else{let n=new Notification('Hoe ging je training?',{body:t.name+' · Vul je resultaten in.'});n.onclick=()=>{window.focus();if(!document.querySelector('dialog[open]'))openLog(t.id)}}delivered=true}catch{}}if(document.visibilityState==='visible'&&!document.querySelector('dialog[open]')){openLog(t.id);delivered=true}if(delivered){db.notified.push(t.id);save()}}}finally{reminderBusy=false}}
 if(window.createStrideCore)core=window.createStrideCore({escape:esc,currentKey:()=>KEY});
 if(window.createStrideTeam)team=window.createStrideTeam({
-  escape:esc,fmtDate,dayObj,dateKey,today,showTime,uid,validMeet,
+  escape:esc,fmtDate,dayObj,dateKey,today,showTime,uid,validMeet,setName,isScheduled,
   tab:()=>tab,trainerMode:()=>trainerMode,roleChanged:teamRoleChanged,openAccount:mode=>cloud?.show(mode),go:changeTab,
   races:()=>db.races||[],calendarRaces,
   saveRaces:races=>{

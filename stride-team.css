@@ -188,3 +188,8 @@
 .usage-table th,.usage-table td {text-align:left;padding:.6rem;vertical-align:top}
 .account-feature-list {display:grid;grid-template-columns:minmax(0,1fr) auto;max-width:34rem;gap:.45rem 1rem;margin:.5rem 0 1rem}
 .account-feature-list dd {margin:0;text-align:right;font-variant-numeric:tabular-nums}
+
+.stride-training-filter { margin-block: 12px; }
+.stride-training-filter button { min-height: 44px; }
+.stride-training-filter button[aria-pressed="true"] { background: var(--lime); color: #15252e; border-color: var(--lime); }
+.stride-training-list summary small { display: block; margin-top: 4px; }
