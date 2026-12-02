@@ -38,6 +38,8 @@
     };
     const mix = (base, changes) => ({...base,...changes});
     const cross = {...bend, lk:[106,55,-43], lf:[100,51,13]};
+    const throughKnee = {...cross, shoulder:[173,34,-4], re:[141,34,10], rh:[111,41,-7]};
+    const throughKneeEnd = {...throughKnee, shoulder:[169,40,-5], re:[130,39,4], rh:[89,43,-16]};
     const kneeIn = {lk:[151,45,-17], lf:[111,18,-17]};
     const spread = {le:[140,143,-48], re:[140,143,48], lh:[140,143,-76], rh:[140,143,76]};
     const reach = {le:[205,32,-23], re:[205,32,23], lh:[232,33,-23], rh:[232,33,23]};
@@ -53,8 +55,11 @@
     const rotatedPush = {...high, roll:.88, shoulder:[174,65,13], hip:[118,45,9], lk:[78,29,0], lf:[37,9,-2], rk:[77,22,8], rf:[37,5,9], le:[174,104,8], lh:[174,130,7]};
     const pull = {...stand, le:[158,143,-21], re:[158,143,21], lh:[179,143,-23], rh:[179,143,23], prop:'band'};
     const twist = {...seated, shoulder:[149,60,10], le:[123,41,7], re:[133,33,34], lh:[109,26,34], rh:[118,26,47]};
-    const row = {...seated, le:[163,38,-23], re:[163,38,23], lh:[137,42,-23], rh:[137,42,23]};
-    const paddle = {...seated, le:[128,43,-35], lh:[103,30,-44], re:[133,63,29], rh:[106,66,13]};
+    const legBalance = {...seated, le:[143,36,-26], re:[143,36,26], lh:[120,22,-26], rh:[120,22,26]};
+    const legRow = {...legBalance, lk:[105,64,-17], rk:[105,64,17], lf:[81,32,-17], rf:[81,32,17]};
+    const legPaddle = {...legBalance, lk:[89,34,-17], lf:[50,56,-17], rk:[86,20,17], rf:[45,24,17]};
+    const legWide = {...legBalance, lk:[87,26,-25], rk:[87,26,25], lf:[49,38,-39], rf:[49,38,39]};
+    const legOver = {...legBalance, lk:[86,36,-5], rk:[86,19,5], lf:[47,50,16], rf:[47,26,-16]};
     const pronePaddle = {...backLift, le:[203,37,-25], lh:[230,39,-25], re:[204,21,25], rh:[232,19,25], rk:[83,16,17], rf:[43,24,17]};
     const jump = {...mix(stand, overhead), rise:15};
     const standingWeight = {...kneeUp, prop:'weight'};
@@ -64,14 +69,14 @@
     const demos = [
       // Buik
       [[curl, mix(curl,{shoulder:[174,32,-9],lh:[104,13,-30]}), curl, mix(curl,{shoulder:[174,32,9],rh:[104,13,30]})], 'Lig op je rug met je voeten op de mat. Til je schouderbladen licht op.', 'Reik met één hand langs je zij naar je hiel. Kom terug naar het midden en wissel van kant.'],
-      [[cross, mix(cross,{shoulder:[172,35,-4], re:[146,37,8],rh:[110,44,-3]}),cross,bend,mirror(cross),mirror(mix(cross,{shoulder:[172,35,-4],re:[146,37,8],rh:[110,44,-3]})),mirror(cross),bend], 'Lig op je rug en leg je linkerenkel op je rechterbovenbeen, net boven de knie.', 'Krul je schouders op en reik met je rechterhand door de opening tussen je benen. Zak rustig en wissel van kant.'],
+      [[cross,throughKnee,throughKneeEnd,throughKnee,cross,bend,mirror(cross),mirror(throughKnee),mirror(throughKneeEnd),mirror(throughKnee),mirror(cross),bend], 'Lig op je rug met je rechtervoet op de mat. Leg je linkerenkel op je rechterbovenbeen en laat je linkerknie naar buiten wijzen.', 'Til je schouderbladen licht op. Steek je rechterhand en onderarm door het gat onder je linkerknie, tussen je bovenbenen door. Trek je arm langs dezelfde weg terug en wissel van kant.'],
       [[mix(cross,{re:[180,19,43],rh:[198,17,12]}), mix(cross,{shoulder:[170,38,-8],re:[143,46,-7],rh:[184,45,1]}),bend,mirror(mix(cross,{re:[180,19,43],rh:[198,17,12]})),mirror(mix(cross,{shoulder:[170,38,-8],re:[143,46,-7],rh:[184,45,1]})),bend], 'Lig op je rug en leg je linkerenkel op je rechterbovenbeen. Plaats je rechterhand los achter je oor.', 'Breng je rechterelleboog schuin naar je linkerknie. Laat je schouders zakken zonder aan je nek te trekken en wissel daarna van kant.'],
       [[flat, mix(curl,{shoulder:[159,54,0],lk:[100,49,-17],lf:[77,76,-17],rk:flat.rk,rf:flat.rf,lh:[88,71,-17],rh:[96,67,17]}), flat, mirror(mix(curl,{shoulder:[159,54,0],lk:[100,49,-17],lf:[77,76,-17],rk:flat.rk,rf:flat.rf,lh:[88,71,-17],rh:[96,67,17]}))], 'Begin languit op je rug met je armen boven je hoofd.', 'Til één gestrekt been en je romp tegelijk op. Reik naar je voet. Laat je romp en been langzaam zakken en wissel.'],
       [[flat, mix(seated,{shoulder:[143,55,0],lk:[100,51,-17],rk:[100,51,17],lf:[76,85,-17],rf:[76,85,17],le:[120,67,-23],re:[120,67,23],lh:[88,81,-17],rh:[88,81,17]})], 'Begin languit op je rug met gestrekte armen en benen.', 'Til beide benen en je romp tegelijk op en reik naar je voeten. Laat alles gecontroleerd zakken. Buig je knieën licht als dat helpt.'],
       [[legsUp, mix(legsUp,{hip:[137,23,0],lk:[136,64,-17],rk:[136,64,17],lf:[136,105,-17],rf:[136,105,17]})], 'Lig op je rug met je benen recht omhoog en je armen op de mat.', 'Rol je bekken iets op, met je hielen recht naar het plafond en je bovenrug op de mat. Laat je bekken langzaam terugzakken.'],
-      [[seated,row], 'Balanceer op je zitbotten met je benen gestrekt en je romp iets achterover.', 'Reik met beide handen vooruit. Trek je ellebogen langs je ribben naar achteren en reik opnieuw vooruit.'],
-      [[paddle,mirror(paddle)], 'Zit in balans met je benen lang en je borst omhoog.', 'Peddel afwisselend links en rechts. Laat één hand langs de buitenkant zakken terwijl de andere omhoog en naar voren gaat.'],
-      [[seated,mix(twist,{lh:[89,34,31],le:[114,47,5],rh:seated.rh,re:seated.re}),seated,mirror(mix(twist,{lh:[89,34,31],le:[114,47,5],rh:seated.rh,re:seated.re}))], 'Balanceer op je zitbotten met gestrekte benen en houd je voeten stil.', 'Reik met je ene hand kruislings langs de andere knie. Draai mee vanuit je ribbenkast, kom terug en wissel.'],
+      [[legBalance,legRow], 'Balanceer op je zitbotten. Leun iets achterover, houd je armen stil en strek je benen vooruit, vrij van de mat.', 'Trek beide knieën tegelijk naar je borst en strek je benen weer vooruit. Houd je voeten van de mat en je romp zo stil mogelijk.'],
+      [[legPaddle,mirror(legPaddle)], 'Balanceer op je zitbotten met je benen gestrekt en vrij van de mat. Houd je armen stil.', 'Beweeg je benen afwisselend op en neer. Als je linkerbeen omhooggaat, zakt je rechterbeen. Maak kleine bewegingen zonder de mat te raken.'],
+      [[legWide,legOver,legWide,mirror(legOver)], 'Balanceer op je zitbotten met je benen gestrekt boven de mat en je armen stil.', 'Open je benen en kruis je linkerbeen boven je rechterbeen. Open ze weer en kruis daarna je rechterbeen boven je linkerbeen. Houd je romp stil.'],
       [[mix(twist,{lh:[114,9,38],rh:[122,10,48],prop:'weight'}),mix(seated,{le:[142,81,-17],re:[142,81,17],lh:[138,103,-10],rh:[138,103,10],prop:'weight'}), mirror(mix(twist,{lh:[114,9,38],rh:[122,10,48],prop:'weight'})),mix(seated,{le:[142,81,-17],re:[142,81,17],lh:[138,103,-10],rh:[138,103,10],prop:'weight'})], 'Zit met licht gebogen knieën en houd een licht gewicht met twee handen vast.', 'Breng het gewicht omhoog, draai naar één kant en tik naast je heup. Breng het omhoog en wissel van kant.'],
       // Hele lichaam
       [[stand,mix(squat,{lh:high.lh,rh:high.rh}),mix(high,{lk:[117,31,-17],rk:[117,31,17],lf:[87,19,-17],rf:[87,19,17]}),high,mix(high,{lk:[129,41,-17],rk:[129,41,17],lf:[104,19,-17],rf:[104,19,17]}),mix(squat,{lh:high.lh,rh:high.rh}),jump,mix(stand,{hip:[126,75,0],shoulder:[137,127,0],lk:[144,41,-17],rk:[144,41,17]})], 'Buig door knieën en heupen en zet je handen op de mat.', 'Ga met je voeten terug naar hoge plank. Breng ze terug onder je, spring omhoog en land zacht met gebogen knieën.'],
@@ -104,8 +109,7 @@
       [[mix(four,{arch:-10,hip:[113,59,0],shoulder:[164,53,0],gaze:.16}),four,mix(four,{arch:13,hip:[111,54,0],shoulder:[164,58,0],gaze:-.35})], 'Begin op handen en knieën met je schouders boven je polsen.', 'Kantel je bekken en maak je rug rustig hol. Adem uit, duw de mat weg en maak je hele rug bol.'],
       // Rug
       [[prone,backLift], 'Lig op je buik met je handen los onder je kin en kijk naar de mat.', 'Til je borst een klein stukje op. Houd je bekken op de mat en laat je borst langzaam terugzakken.'],
-      [[backLift,mix(backLift,{re:[198,36,39],rh:[218,48,59]})], 'Lig op je buik met beide handen onder je kin. Til je borst licht op.', 'Reik met je rechterarm schuin naar voren en omhoog, met je duim omhoog. Breng je hand terug onder je kin.'],
-      [[backLift,mix(backLift,{le:[198,36,-39],lh:[218,48,-59]})], 'Lig op je buik met beide handen onder je kin. Til je borst licht op.', 'Reik met je linkerarm schuin naar voren en omhoog, met je duim omhoog. Breng je hand terug onder je kin.'],
+      [[backLift,mix(backLift,{re:[198,36,39],rh:[218,48,59]}),backLift,mix(backLift,{le:[198,36,-39],lh:[218,48,-59]})], 'Lig op je buik met beide handen onder je kin. Til je borst licht op en kijk naar de mat.', 'Reik met je rechterarm schuin naar voren en omhoog, met je duim omhoog. Breng je hand terug onder je kin en herhaal met links. Wissel steeds van arm en houd je bekken op de mat.'],
       [[pronePaddle,mirror(pronePaddle)], 'Lig op je buik en strek je armen naar voren. Kijk naar de mat.', 'Peddel met je linkerarm en rechterbeen en wissel. Maak kleine bewegingen zonder je hoofd op te tillen.'],
       [[mix(prone,{le:[207,7,-23],re:[207,7,23],lh:[234,7,-23],rh:[234,7,23]}),mix(backLift,reach)], 'Lig op je buik en strek beide armen boven je hoofd.', 'Til je borst en gestrekte armen een beetje op. Houd de positie kort vast, adem door en zak gecontroleerd.'],
       [[mix(prone,{le:[176,6,-49],re:[176,6,49],lh:[176,6,-76],rh:[176,6,76]}),mix(backLift,wide)], 'Lig op je buik en breng je armen op schouderhoogte zijwaarts.', 'Til je borst en armen een klein stukje op in een T-vorm. Houd je nek lang en laat rustig zakken.'],
@@ -127,14 +131,14 @@
   
     const narration = [
       "Reik om de beurt naar je hielen. Houd je schouders net boven de mat.",
-      "Leg één enkel op je knie. Reik met je andere hand door de opening.",
+      "Wijs met je knie naar buiten. Steek je andere onderarm door het gat onder die knie.",
       "Leg één enkel op je knie. Breng je andere elleboog er rustig naartoe.",
       "Til één gestrekt been en je romp tegelijk op. Reik naar je voet.",
       "Til je benen en je romp samen op. Reik naar je voeten en zak rustig terug.",
       "Duw je hielen naar het plafond. Rol je bekken op en houd je bovenrug op de mat.",
-      "Balanceer op je zitbotten. Trek je ellebogen langs je ribben naar achteren.",
-      "Houd je benen lang. Peddel links en rechts, met één hand hoog en één laag.",
-      "Houd je voeten stil. Reik kruislings langs een knie en wissel van kant.",
+      "Trek beide knieën naar je borst en strek je benen weer. Houd je armen stil.",
+      "Peddel met gestrekte benen. Eén been gaat omhoog terwijl het andere zakt.",
+      "Kruis links boven rechts, open je benen en kruis rechts boven links.",
       "Til het gewicht op. Draai naar één kant en tik naast je heup. Wissel.",
       "Handen op de mat. Voeten naar achteren, weer naar voren. Spring en land zacht.",
       "Druk vanuit je hielen. Rol je bekken en rug op en zak langzaam terug.",
@@ -165,8 +169,7 @@
       "Duw één hiel omhoog met je knie gebogen. Houd je onderrug rustig.",
       "Kantel je bekken en maak je rug hol. Adem uit en maak je rug bol.",
       "Handen onder je kin. Til je borst een beetje op en zak rustig terug.",
-      "Til je borst licht op. Reik met je rechterarm schuin vooruit, duim omhoog.",
-      "Til je borst licht op. Reik met je linkerarm schuin vooruit, duim omhoog.",
+      "Reik schuin vooruit en omhoog, duim omhoog. Terug onder je kin. Wissel van arm.",
       "Peddel met één arm en het andere been. Wissel rustig, met je blik omlaag.",
       "Reik met beide armen vooruit. Til je borst licht op en blijf doorademen.",
       "Breng je armen zijwaarts. Til je borst licht op en houd je nek lang.",
@@ -185,7 +188,7 @@
     ];
     const duration = 16000;
     // Deze reeksen bevatten de volledige bewegingscyclus, inclusief de wissel van kant.
-    const cyclic = new Set([0,1,2,3,7,8,9,10,12,19,20,25,26,27,28,29,30,32,34,41,51,55]);
+    const cyclic = new Set([0,1,2,3,7,8,9,10,12,19,20,25,26,27,28,29,30,32,34,39,40,50,54]);
     let dialog, frame = null, deadline, speaking;
     function stop() {
       cancelAnimationFrame(frame);
@@ -253,7 +256,7 @@
         const elbow=key+'e', hand=key+'h';
         const origin=plus(pose.shoulder,scale(side,13*sign));
         const planted=pose[hand][1]<=6 && !pose.supine;
-        const acrossBody = [1,2,8,9,21,49,51].includes(exercise);
+        const acrossBody = [1,2,9,21,48,50].includes(exercise);
         // Kruisbewegingen lopen vóór de borst. Bij een doorgestoken zijplank
         // gaat de vrije hand door de ruimte onder de romp.
         const down = plus([0,-1,0],scale(front,.42));
@@ -339,11 +342,12 @@
         };
         const skin=far?'#af7657':'#ce956e';
         const armLayer=dot(minus(lerp(elbow,wrist,.55),lerp(hip,shoulder,.58)),camera);
+        const reachingThrough = exercise===1 && wrist[0] < 120 && wrist[1] > 28;
         const paintArm=()=> {
           const cuff=lerp(collar,elbow,.30);
           limb(collar,cuff,6,5.2,far?'#52786c':'#3e6657');
-          limb(cuff,elbow,4.5,3.4,skin); limb(elbow,wrist,4,2.7,skin);
-          ellipse(wrist,4,3,0,skin);
+          limb(cuff,elbow,4.5,3.4,skin); limb(elbow,wrist,4,2.7,reachingThrough ? '#a85435' : skin);
+          ellipse(wrist,4,3,0,reachingThrough ? '#a85435' : skin);
         };
         segments.push({layer:far?-1:1,paint:paintLeg},{layer:armLayer,paint:paintArm});
       }
@@ -493,7 +497,7 @@
         }
         const normalize = value => value.toLocaleLowerCase('nl').normalize('NFD')
           .replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
-        const aliases = {10:'burpee',17:'core buikspieren',27:'mountain climber knie',33:'push up pushup',34:'push up pushup rotatie',47:'single leg deadlift balans'};
+        const aliases = {10:'burpee',17:'core buikspieren',27:'mountain climber knie',33:'push up pushup',34:'push up pushup rotatie',46:'single leg deadlift balans'};
         const searchIndex = exercises.map(({name,group},i) => normalize(name+' '+group+' '+(aliases[i]||'')));
         function showMatches() {
           const words = normalize(search.value).split(' ').filter(Boolean);
@@ -574,7 +578,7 @@
             status.textContent = voiceError ? noVoice : 'Animatie afgelopen.';
           }, duration);
           const forward = cyclic.has(exercise);
-          const beat = ({10:760,17:2050,27:560,28:530,34:880,41:590})[exercise] || 1120;
+          const beat = ({10:760,17:2050,27:560,28:530,34:880,1:1050, 40:590})[exercise] || 1120;
           let lastFrame = -Infinity;
           function tick(now) {
             if (!panel.open || !panel.isConnected) { stop(); return; }
@@ -621,14 +625,18 @@
           (allowEquipment || !exercises[index].requiresEquipment);
       }
 
-      function draw() {
+      function save() {
+        try { localStorage.setItem(storageKey, JSON.stringify({selected, remaining, allowEquipment})); } catch {}
+      }
+
+      function draw(keep = []) {
         const pool = exercises.map((_,i) => i).filter(eligible);
-        selected = [];
+        selected = [...keep];
         while (selected.length < count) {
           if (!remaining.length) remaining = shuffled(pool.filter(i => !selected.includes(i)));
           selected.push(remaining.shift());
         }
-        try { localStorage.setItem(storageKey, JSON.stringify({selected, remaining, allowEquipment})); } catch {}
+        save();
       }
 
       function pause() {
@@ -638,7 +646,8 @@
       }
 
       function load() {
-        const key = currentKey() + '-core-v1';
+        const prefix = currentKey();
+        const key = prefix + '-core-v2';
         if (key === storageKey) return;
         storageKey = key;
         pause();
@@ -647,14 +656,18 @@
         remaining = [];
         allowEquipment = true;
         try {
-          const saved = JSON.parse(localStorage.getItem(key));
+          const current = localStorage.getItem(key);
+          const saved = JSON.parse(current ?? localStorage.getItem(prefix + '-core-v1'));
           allowEquipment = saved?.allowEquipment !== false;
-          const validIds = ids => Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(eligible);
-          if (saved?.selected?.length === count && validIds(saved.selected) && validIds(saved.remaining)) {
-            ({selected, remaining} = saved);
-          }
+          // In v1 stonden beide armoefeningen los. Het nieuwe indexnummer 39 vervangt ze allebei.
+          const normalize = ids => Array.isArray(ids)
+            ? [...new Set(ids.filter(Number.isInteger).map(id => current || id<40 ? id : id-1).filter(eligible))]
+            : [];
+          selected = normalize(saved?.selected).slice(0,count);
+          remaining = normalize(saved?.remaining).filter(i => !selected.includes(i));
+          if (selected.length === count && !current) save();
         } catch {}
-        if (!selected.length) draw();
+        if (selected.length < count) draw(selected);
       }
 
       function update() {
@@ -747,9 +760,9 @@
     "Eenbenige knipmessen",
     "Volledige knipmessen",
     "Ruglig met benen omhoog: duw je heupen omhoog en houd je rug op de grond",
-    "Zit met gestrekte benen op je stuitje en roei",
-    "Zit met gestrekte benen op je stuitje en peddel",
-    "Zit met gestrekte benen op je stuitje en beweeg kruislings",
+    "Zit op je stuitje en roei met beide benen",
+    "Zit op je stuitje en peddel met gestrekte benen",
+    "Zit op je stuitje en kruis je gestrekte benen",
     "Zit op je stuitje: breng een gewicht omhoog en tik links en rechts aan"
   ],
   "Hele lichaam": [
@@ -784,8 +797,7 @@
   ],
   "Rug": [
     "Buiklig: handen onder je kin, duw je borst omhoog",
-    "Buiklig: breng vanuit je kin je rechterarm schuin omhoog",
-    "Buiklig: breng vanuit je kin je linkerarm schuin omhoog",
+    "Buiklig: breng afwisselend je rechter- en linkerarm schuin omhoog",
     "Buiklig: peddel",
     "Buiklig: houd je armen gestrekt naar voren",
     "Buiklig: houd je armen gestrekt opzij",
