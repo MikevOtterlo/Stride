@@ -13,6 +13,7 @@ window.strideUsage = (() => {
   period.add(new Option('Altijd','0'));
   const status = dialog.querySelector('[role=status]');
   const body = dialog.querySelector('tbody');
+  body.closest('table').classList.add('usage-breakdown');
   dialog.querySelector('h2').textContent = 'Beheerdersdashboard';
   dialog.querySelector('p').textContent = 'Het dashboard toont uitsluitend accounts zonder beheerdersrechten en hun gebruik.';
   const overview = document.createElement('section');
@@ -26,6 +27,22 @@ window.strideUsage = (() => {
     .usage-fill {display:block;height:100%;background:#197669;border-radius:inherit}
     .usage-line {display:flex;justify-content:space-between;gap:.75rem;font-size:.88rem;margin:.7rem 0 .25rem}
     .usage-line b {white-space:nowrap;font-variant-numeric:tabular-nums}
+    .usage-breakdown {width:100%;border-collapse:collapse}
+    #usageDialog .usage-breakdown :is(th,td) {text-align:right;padding:.65rem .45rem;font-variant-numeric:tabular-nums}
+    #usageDialog .usage-breakdown :is(th,td):first-child {text-align:left;width:48%}
+    .usage-breakdown .usage-track {margin-top:.35rem}
+    .usage-account-chart {white-space:normal;text-align:left;background:#edf6f3;color:#193e37;border-radius:.75rem;padding:.85rem}
+    .usage-account-chart h4 {margin:0;color:inherit;overflow-wrap:anywhere}
+    @media(max-width:600px){
+      #usageDialog .usage-table table,#usageDialog .usage-table tbody,#usageDialog .usage-table tr {display:block;width:100%;min-width:0}
+      #usageDialog .usage-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+      #usageDialog .usage-table tr {margin-bottom:.75rem}
+      #usageDialog .usage-table td {display:block;white-space:normal;overflow-wrap:anywhere}
+      #usageDialog .usage-table td[data-field] {display:flex;justify-content:space-between;align-items:center;gap:.6rem;text-align:right}
+      .usage-table td[data-field]::before {content:attr(data-field);text-align:left;font-size:.8rem}
+      #usageDialog .usage-breakdown :is(td,th) {font-size:.8rem;padding:.45rem .2rem;white-space:normal;overflow-wrap:anywhere}
+      #usageDialog .usage-breakdown {table-layout:fixed;min-width:0}
+    }
     @media(max-width:600px){.usage-panels {grid-template-columns:1fr}}
     </style><div class="usage-metrics"></div>
     <div class="usage-panels"><section class="usage-panel"><h3>Actieve accounts</h3><div data-active-chart></div></section>
@@ -43,15 +60,19 @@ window.strideUsage = (() => {
     line.className = 'usage-line';
     count.textContent = caption;
     line.append(label,count);
+    chart.append(line,barTrack(value,maximum));
+  }
+  function barTrack(value,maximum) {
     const track = document.createElement('span'), fill = document.createElement('span');
     track.className = 'usage-track';
     track.setAttribute('aria-hidden','true');
     fill.className = 'usage-fill';
     fill.style.width = (maximum ? 100 * value / maximum : 0) + '%';
     track.append(fill);
-    chart.append(line,track);
+    return track;
   }
   const accountBody = overview.querySelector('tbody');
+  const fields = Array.from(accountBody.closest('table').querySelectorAll('th'), th=>th.textContent);
   const search = overview.querySelector('input');
   const date = new Intl.DateTimeFormat('nl-NL',{dateStyle:'short',timeZone:'Europe/Amsterdam'});
   const time = new Intl.DateTimeFormat('nl-NL',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Amsterdam'});
@@ -69,6 +90,7 @@ window.strideUsage = (() => {
       toggle.textContent = expanded ? 'Inklappen' : 'Bekijk functies';
       toggle.setAttribute('aria-expanded',String(expanded));
       row.insertCell().append(toggle);
+      Array.from(row.cells).forEach((cell,index)=>{cell.dataset.field = fields[index]});
       toggle.onclick = () => {
         expandedEmail = expanded ? undefined : account.email;
         const index = Array.from(accountBody.querySelectorAll('button')).indexOf(toggle);
@@ -80,15 +102,13 @@ window.strideUsage = (() => {
         cell.colSpan = 5;
         const heading = document.createElement('h4');
         heading.textContent = 'Functiegebruik · ' + (account.email || 'Geen e-mailadres') + ' · ' + period.selectedOptions[0].text;
-        const list = document.createElement('dl');
-        list.className = 'account-feature-list';
-        for (const [key,label] of Object.entries(labels).sort(([a],[b])=>(account.features[b]||0)-(account.features[a]||0))) {
-          const term = document.createElement('dt'), count = document.createElement('dd');
-          term.textContent = label;
-          count.textContent = (account.features[key] || 0) + ' ×';
-          list.append(term,count);
-        }
-        cell.append(heading,list);
+        const chart = document.createElement('section');
+        chart.className = 'usage-account-chart';
+        chart.append(heading);
+        const counts = Object.entries(labels).map(([key,label])=>({label,uses:Number(account.features?.[key] || 0)}))
+          .sort((a,b)=>b.uses-a.uses);
+        for (const item of counts) drawBar(chart,item.label,item.uses,counts[0].uses,item.uses + ' ×');
+        cell.append(chart);
       }
     }
     if (!accountBody.rows.length) {
@@ -166,14 +186,17 @@ window.strideUsage = (() => {
     const accounts = Number(data[0].accounts);
     status.textContent = accounts + ' accounts buiten beheer. Ongebruikt betekent nul gemeten openingen in deze periode.';
     const rows = new Map(data.map(row=>[row.feature,row]));
-    const ranking = Object.entries(labels).map(([feature,label])=>({label,uses:Number(rows.get(feature)?.uses || 0)}))
-      .filter(item=>item.uses>0).sort((a,b)=>b.uses-a.uses).slice(0,5);
-    for (const item of ranking) drawBar(featureChart,item.label,item.uses,ranking[0].uses,item.uses + ' ×');
-    if (!ranking.length) featureChart.textContent = 'Nog geen functiegebruik gemeten in deze periode.';
-    for (const [feature,label] of Object.entries(labels)) {
+    const ranking = Object.entries(labels).map(([feature,label])=>({feature,label,uses:Number(rows.get(feature)?.uses || 0)}))
+      .sort((a,b)=>b.uses-a.uses);
+    const top = ranking.filter(item=>item.uses>0).slice(0,5);
+    for (const item of top) drawBar(featureChart,item.label,item.uses,ranking[0].uses,item.uses + ' ×');
+    if (!top.length) featureChart.textContent = 'Nog geen functiegebruik gemeten in deze periode.';
+    for (const {feature,label,uses} of ranking) {
       const row = rows.get(feature);
       const tr = body.insertRow();
-      for (const value of [label,row?.uses || 0,row?.people || 0,accounts-(row?.people || 0)]) tr.insertCell().textContent = value;
+      const name = tr.insertCell();
+      name.append(label,barTrack(uses,ranking[0].uses));
+      for (const value of [uses,row?.people || 0,accounts-(row?.people || 0)]) tr.insertCell().textContent = value;
     }
   }
   button.onclick = () => {dialog.showModal();void report()};
