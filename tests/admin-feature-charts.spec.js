@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 
 test('functiegebruik toont alle functies en ververst het geopende account', async ({ page }) => {
   const email = 'voorbeeld@example.invalid';
+  await page.route('**/account.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
   await page.goto('/');
   await page.evaluate(async email => {
     const client = {
