@@ -7,10 +7,11 @@ test('functiegebruik toont alle functies en ververst het geopende account', asyn
   await page.evaluate(async email => {
     const client = {
       async rpc(name, args) {
-        const uses = args?.days === 1 ? 2 : 8;
+        const trainer = args?.account_group === 'trainer';
+        const uses = trainer ? 4 : args?.days === 1 ? 2 : 8;
         if (name === 'stride_usage_allowed') return { data: true };
         if (name === 'stride_usage_report') return { data: [{ feature: 'plan', uses, people: 1, accounts: 2 }] };
-        if (name === 'stride_account_dashboard') return { data: [{ email, registered: '2026-12-01', opens: 2, features: { plan: uses } }] };
+        if (name === 'stride_account_dashboard') return { data: [{ email: trainer ? 'trainer@example.invalid' : email, registered: '2026-12-01', opens: 2, features: { plan: uses } }] };
         return { data: null };
       }
     };
@@ -28,5 +29,13 @@ test('functiegebruik toont alle functies en ververst het geopende account', asyn
   await expect(bars.last()).toContainText('0 ×');
   await dialog.locator('select').selectOption('1');
   await expect(bars.first()).toHaveText('Planning2 ×');
+  await expect(summary.first().locator('td')).toHaveText(['Planning', '2', '1', '1']);
+  await dialog.getByRole('tab', { name: 'Trainers' }).click();
+  await expect(dialog.locator('select')).toHaveValue('1');
+  await expect(dialog.locator('.usage-table')).toContainText('trainer@example.invalid');
+  await expect(summary.first().locator('td')).toHaveText(['Planning', '4', '1', '1']);
+  await expect(bars).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Atleten' }).click();
+  await expect(dialog.locator('.usage-table')).toContainText(email);
   await expect(summary.first().locator('td')).toHaveText(['Planning', '2', '1', '1']);
 });
