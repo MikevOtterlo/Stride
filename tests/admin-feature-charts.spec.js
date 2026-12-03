@@ -1,0 +1,31 @@
+const { test, expect } = require('@playwright/test');
+
+test('functiegebruik toont alle functies en ververst het geopende account', async ({ page }) => {
+  const email = 'voorbeeld@example.invalid';
+  await page.goto('/');
+  await page.evaluate(async email => {
+    const client = {
+      async rpc(name, args) {
+        const uses = args?.days === 1 ? 2 : 8;
+        if (name === 'stride_usage_allowed') return { data: true };
+        if (name === 'stride_usage_report') return { data: [{ feature: 'plan', uses, people: 1, accounts: 2 }] };
+        if (name === 'stride_account_dashboard') return { data: [{ email, registered: '2026-12-01', opens: 2, features: { plan: uses } }] };
+        return { data: null };
+      }
+    };
+    await window.strideUsage.accountChanged({ id: 'test' }, client, 'today');
+    document.querySelector('#usageButton').click();
+  }, email);
+  const dialog = page.locator('#usageDialog');
+  const summary = dialog.locator('.usage-breakdown tbody tr');
+  await expect(summary).toHaveCount(15);
+  await expect(summary.first().locator('td')).toHaveText(['Planning', '8', '1', '1']);
+  await dialog.getByRole('button', { name: 'Bekijk functies' }).click();
+  const bars = dialog.locator('.usage-account-chart .usage-line');
+  await expect(bars).toHaveCount(15);
+  await expect(bars.first()).toHaveText('Planning8 ×');
+  await expect(bars.last()).toContainText('0 ×');
+  await dialog.locator('select').selectOption('1');
+  await expect(bars.first()).toHaveText('Planning2 ×');
+  await expect(summary.first().locator('td')).toHaveText(['Planning', '2', '1', '1']);
+});
