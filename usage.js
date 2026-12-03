@@ -16,13 +16,41 @@ window.strideUsage = (() => {
   dialog.querySelector('h2').textContent = 'Beheerdersdashboard';
   dialog.querySelector('p').textContent = 'Het dashboard toont uitsluitend accounts zonder beheerdersrechten en hun gebruik.';
   const overview = document.createElement('section');
-  overview.innerHTML = `<div class="usage-metrics"></div><h3>Accounts</h3>
+  overview.innerHTML = `<style>
+    #usageDialog .usage-metrics div {border:0;border-top:3px solid #197669;background:#edf6f3;color:#193e37;padding:clamp(.45rem,2vw,1rem);overflow-wrap:anywhere}
+    #usageDialog .usage-metrics strong {font-variant-numeric:tabular-nums;font-size:clamp(1.35rem,4vw,2.1rem)}
+    .usage-panels {display:grid;grid-template-columns:1fr 1.4fr;gap:.85rem;margin:1rem 0 1.5rem}
+    .usage-panel {border:1px solid #c9dcd7;border-radius:.85rem;padding:1rem;background:#fff;color:#193e37;min-width:0}
+    #usageDialog .usage-panel h3 {margin:0 0 .75rem;color:inherit}
+    .usage-track {display:block;background:#dce9e5;height:.5rem;border-radius:1rem;overflow:hidden}
+    .usage-fill {display:block;height:100%;background:#197669;border-radius:inherit}
+    .usage-line {display:flex;justify-content:space-between;gap:.75rem;font-size:.88rem;margin:.7rem 0 .25rem}
+    .usage-line b {white-space:nowrap;font-variant-numeric:tabular-nums}
+    @media(max-width:600px){.usage-panels {grid-template-columns:1fr}}
+    </style><div class="usage-metrics"></div>
+    <div class="usage-panels"><section class="usage-panel"><h3>Actieve accounts</h3><div data-active-chart></div></section>
+    <section class="usage-panel"><h3>Meest gebruikte functies</h3><div data-feature-chart></div></section></div><h3>Accounts</h3>
     <p>Een opening telt bij online aanmelden, laden of herladen van de app en bij terugkeer na 30 minuten op de achtergrond. De meting loopt vanaf 2 december 2026.</p>
     <label>Zoek een account <input type="search" placeholder="E-mailadres" autocomplete="off"></label>
     <div class="usage-table"><table><thead><tr><th>E-mailadres</th><th>Aangemaakt</th><th>Openingen in periode</th><th>Laatste gemeten opening</th><th>Functiegebruik</th></tr></thead><tbody></tbody></table></div>
     <h3>Gebruik per functie</h3><p>Dit overzicht telt het gebruik door accounts zonder beheerdersrechten.</p>`;
   status.before(overview);
   const metrics = overview.querySelector('.usage-metrics');
+  const activeChart = overview.querySelector('[data-active-chart]');
+  const featureChart = overview.querySelector('[data-feature-chart]');
+  function drawBar(chart, label, value, maximum, caption) {
+    const line = document.createElement('div'), count = document.createElement('b');
+    line.className = 'usage-line';
+    count.textContent = caption;
+    line.append(label,count);
+    const track = document.createElement('span'), fill = document.createElement('span');
+    track.className = 'usage-track';
+    track.setAttribute('aria-hidden','true');
+    fill.className = 'usage-fill';
+    fill.style.width = (maximum ? 100 * value / maximum : 0) + '%';
+    track.append(fill);
+    chart.append(line,track);
+  }
   const accountBody = overview.querySelector('tbody');
   const search = overview.querySelector('input');
   const date = new Intl.DateTimeFormat('nl-NL',{dateStyle:'short',timeZone:'Europe/Amsterdam'});
@@ -97,6 +125,8 @@ window.strideUsage = (() => {
     search.value = '';
     accountBody.replaceChildren();
     metrics.replaceChildren();
+    activeChart.replaceChildren();
+    featureChart.replaceChildren();
     button.hidden = true;
     dialog.close();
     body.replaceChildren();
@@ -112,6 +142,8 @@ window.strideUsage = (() => {
     status.textContent = 'Gegevens laden…';
     const args = {days:Number(period.value)};
     metrics.replaceChildren();
+    activeChart.replaceChildren();
+    featureChart.replaceChildren();
     accountsList = [];
     accountBody.replaceChildren();
     const [{data,error},activity] = await Promise.all([client.rpc('stride_usage_report',args),client.rpc('stride_account_dashboard',args)]);
@@ -126,12 +158,18 @@ window.strideUsage = (() => {
         card.append(number,label);
         metrics.append(card);
       }
+      if (accountsList.length) drawBar(activeChart,'Met een app-opening',active,accountsList.length,active + ' van ' + accountsList.length);
+      else activeChart.textContent = 'Geen accounts in deze periode.';
       showAccounts();
     } else metrics.textContent = 'Accountoverzicht ophalen mislukt. Kies Vernieuwen.';
     if (error || !data?.length) {status.textContent = 'Ophalen mislukt. Probeer opnieuw.';return;}
     const accounts = Number(data[0].accounts);
     status.textContent = accounts + ' accounts buiten beheer. Ongebruikt betekent nul gemeten openingen in deze periode.';
     const rows = new Map(data.map(row=>[row.feature,row]));
+    const ranking = Object.entries(labels).map(([feature,label])=>({label,uses:Number(rows.get(feature)?.uses || 0)}))
+      .filter(item=>item.uses>0).sort((a,b)=>b.uses-a.uses).slice(0,5);
+    for (const item of ranking) drawBar(featureChart,item.label,item.uses,ranking[0].uses,item.uses + ' ×');
+    if (!ranking.length) featureChart.textContent = 'Nog geen functiegebruik gemeten in deze periode.';
     for (const [feature,label] of Object.entries(labels)) {
       const row = rows.get(feature);
       const tr = body.insertRow();
