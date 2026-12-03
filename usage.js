@@ -18,6 +18,9 @@ window.strideUsage = (() => {
   dialog.querySelector('p').textContent = 'Het dashboard toont uitsluitend accounts zonder beheerdersrechten en hun gebruik.';
   const overview = document.createElement('section');
   overview.innerHTML = `<style>
+    #usageDialog .usage-tabs {display:flex;gap:.3rem;margin:1rem 0;padding:.25rem;background:#edf6f3;border-radius:.8rem}
+    #usageDialog .usage-tabs button {flex:1;background:transparent;color:#193e37;border:0;border-radius:.6rem;font-weight:700}
+    #usageDialog .usage-tabs button[aria-selected="true"] {background:#155f54;color:white}
     #usageDialog .usage-metrics div {border:0;border-top:3px solid #197669;background:#edf6f3;color:#193e37;padding:clamp(.45rem,2vw,1rem);overflow-wrap:anywhere}
     #usageDialog .usage-metrics strong {font-variant-numeric:tabular-nums;font-size:clamp(1.35rem,4vw,2.1rem)}
     .usage-panels {display:grid;grid-template-columns:1fr 1.4fr;gap:.85rem;margin:1rem 0 1.5rem}
@@ -52,6 +55,49 @@ window.strideUsage = (() => {
     <div class="usage-table"><table><thead><tr><th>E-mailadres</th><th>Aangemaakt</th><th>Openingen in periode</th><th>Laatste gemeten opening</th><th>Functiegebruik</th></tr></thead><tbody></tbody></table></div>
     <h3>Gebruik per functie</h3><p>Dit overzicht telt het gebruik door accounts zonder beheerdersrechten.</p>`;
   status.before(overview);
+  const tabs = document.createElement('div');
+  tabs.className = 'usage-tabs';
+  tabs.setAttribute('role','tablist');
+  tabs.setAttribute('aria-label','Accountgroep');
+  const panel = document.createElement('section');
+  panel.id = 'usage-group-panel';
+  panel.setAttribute('role','tabpanel');
+  const breakdown = body.closest('table').parentElement;
+  overview.before(tabs,panel);
+  panel.append(overview,status,breakdown);
+  let group = 'athlete';
+  for (const [key,label] of [['athlete','Atleten'],['trainer','Trainers']]) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.id = 'usage-tab-' + key;
+    tab.textContent = label;
+    tab.setAttribute('role','tab');
+    tab.setAttribute('aria-controls',panel.id);
+    tab.setAttribute('aria-selected',String(key === group));
+    tab.tabIndex = key === group ? 0 : -1;
+    tab.onclick = () => {
+      if (group === key) return;
+      group = key;
+      expandedEmail = undefined;
+      search.value = '';
+      for (const item of tabs.children) {
+        item.setAttribute('aria-selected',String(item === tab));
+        item.tabIndex = item === tab ? 0 : -1;
+      }
+      panel.setAttribute('aria-labelledby',tab.id);
+      void report();
+    };
+    tabs.append(tab);
+  }
+  panel.setAttribute('aria-labelledby',tabs.firstElementChild.id);
+  tabs.onkeydown = event => {
+    const items = Array.from(tabs.children);
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? items[0] : event.key === 'End' ? items[1] : items.find(item=>item !== event.target);
+    next.focus();
+    next.click();
+  };
   const metrics = overview.querySelector('.usage-metrics');
   const activeChart = overview.querySelector('[data-active-chart]');
   const featureChart = overview.querySelector('[data-feature-chart]');
@@ -160,7 +206,7 @@ window.strideUsage = (() => {
     const current = generation, sequence = ++request;
     body.replaceChildren();
     status.textContent = 'Gegevens laden…';
-    const args = {days:Number(period.value)};
+    const args = {days:Number(period.value),account_group:group};
     metrics.replaceChildren();
     activeChart.replaceChildren();
     featureChart.replaceChildren();
@@ -184,7 +230,7 @@ window.strideUsage = (() => {
     } else metrics.textContent = 'Accountoverzicht ophalen mislukt. Kies Vernieuwen.';
     if (error || !data?.length) {status.textContent = 'Ophalen mislukt. Probeer opnieuw.';return;}
     const accounts = Number(data[0].accounts);
-    status.textContent = accounts + ' accounts buiten beheer. Ongebruikt betekent nul gemeten openingen in deze periode.';
+    status.textContent = accounts + ' accounts in deze groep. Ongebruikt betekent nul gemeten openingen in deze periode.';
     const rows = new Map(data.map(row=>[row.feature,row]));
     const ranking = Object.entries(labels).map(([feature,label])=>({feature,label,uses:Number(rows.get(feature)?.uses || 0)}))
       .sort((a,b)=>b.uses-a.uses);
