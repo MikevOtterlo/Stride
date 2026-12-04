@@ -503,3 +503,25 @@ test('athlete quote is acknowledged across devices and excluded from trainer mod
     expect(pending.has('second')).toBe(true);
   } finally { await device.close(); }
 });
+
+test('atleet kan elke nieuwe schema-upload één keer negeren of direct plannen', async ({page}) => {
+  const backend = mockBackend(), queue = [];
+  const training = {name:'Nieuwe sprinttraining',type:'Baan',date:'2027-01-06',start:'18:00',sets:[],strength:[]};
+  const source = (key,table,action,body) => table === 'stride_claim_schedule_notice'
+    ? {data:queue.shift() || null} : backend(key,table,action,body);
+  await setup(page,source,'athlete');
+  queue.push({id:'first',title:'Eerste upload',trainings:[training]},
+    {id:'second',title:'Tweede upload',trainings:[training]});
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  const popup = page.getByRole('dialog',{name:'Nieuw schema van je trainer'});
+  await expect(popup).toContainText('Eerste upload');
+  await popup.getByRole('button',{name:'Negeren'}).click();
+  await expect(popup).toContainText('Tweede upload');
+  await popup.getByRole('button',{name:'Direct toevoegen aan planning'}).click();
+  await expect(popup).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Nieuwe sprinttraining'})).toBeVisible();
+  await page.reload();
+  await page.locator('[data-tab="plan"]').click();
+  await expect(page.getByRole('heading',{name:'Nieuwe sprinttraining'})).toHaveCount(1);
+  await expect(popup).toHaveCount(0);
+});

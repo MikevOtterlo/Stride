@@ -51,9 +51,64 @@ window.createStrideTeam = function createTeam(A) {
     }
   }
 
-  document.addEventListener('visibilitychange', () => { if (ready) void checkAthleteQuote(); });
-  document.addEventListener('close', () => { if (ready) void checkAthleteQuote(); }, true);
-  window.addEventListener('online', () => { if (ready) void checkAthleteQuote(); });
+  let scheduleDialog, queuedSchedule, checkingSchedule = false;
+
+  function canShowSchedule() {
+    return user && !coach && !A.trainerMode() && document.visibilityState === 'visible' &&
+      !document.querySelector('dialog[open]');
+  }
+
+  async function checkScheduleNotice() {
+    if (checkingSchedule || !canShowSchedule()) return;
+    const generation = session;
+    checkingSchedule = true;
+    try {
+      if (!queuedSchedule) {
+        const result = await api.rpc('stride_claim_schedule_notice');
+        if (generation !== session || !result?.data || result.error) return;
+        queuedSchedule = result.data;
+      }
+      if (!canShowSchedule()) return;
+      const schedule = queuedSchedule;
+      const missing = A.remaining(schedule);
+      const dialog = document.createElement('dialog');
+      dialog.setAttribute('aria-labelledby','stride-new-schedule');
+      dialog.innerHTML = `<h2 id="stride-new-schedule">Nieuw schema van je trainer</h2>
+        <p><strong>${esc(schedule.title)}</strong></p>
+        <p>${missing ? missing+' nieuwe '+(missing === 1 ? 'training' : 'trainingen')+' voor jouw planning.' : 'Dit schema bevat geen nieuwe trainingen voor jouw variant.'}</p>
+        <div class="row"><button type="button" class="primary" data-accept ${missing ? '' : 'disabled'}>Direct toevoegen aan planning</button>
+        <button type="button" data-ignore>Negeren</button></div>`;
+      dialog.querySelector('[data-ignore]').onclick = () => dialog.close();
+      dialog.querySelector('[data-accept]').onclick = () => {
+        if (generation !== session) return;
+        if (A.remaining(schedule) && !A.addSchedule(schedule)) return;
+        dialog.close();
+        A.go('plan');
+      };
+      dialog.onclose = () => {
+        dialog.remove();
+        if (scheduleDialog === dialog) scheduleDialog = null;
+      };
+      document.body.append(dialog);
+      dialog.showModal();
+      queuedSchedule = null;
+      scheduleDialog = dialog;
+    } catch {
+      // Check again on the next foreground poll.
+    } finally {
+      if (generation === session) checkingSchedule = false;
+    }
+  }
+
+  async function checkAthleteMessages() {
+    if (!ready) return;
+    await checkAthleteQuote();
+    await checkScheduleNotice();
+  }
+
+  document.addEventListener('visibilitychange', () => { void checkAthleteMessages(); });
+  document.addEventListener('close', () => { void checkAthleteMessages(); }, true);
+  window.addEventListener('online', () => { void checkAthleteMessages(); });
 
   function data(result) {
     if (result.error) throw result.error;
@@ -65,6 +120,9 @@ window.createStrideTeam = function createTeam(A) {
   function accountChanged(next, client) {
     athleteQuery = '';
     session++;
+    scheduleDialog?.close();
+    queuedSchedule = null;
+    checkingSchedule = false;
     quoteDialog?.close();
     quoteChecked = quoteLoading = false;
     version++;
@@ -97,8 +155,8 @@ window.createStrideTeam = function createTeam(A) {
       const roleChanged = !!coach !== !!profile;
       coach = profile;
       ready = true;
-      if (coach) quoteDialog?.close();
-      else void checkAthleteQuote();
+      if (coach) { quoteDialog?.close(); scheduleDialog?.close(); queuedSchedule = null; }
+      else void checkAthleteMessages();
       if (!coach) {
         preview = false;
         plan = null;
@@ -646,6 +704,7 @@ window.createStrideTeam = function createTeam(A) {
     if (['team','scheduleImport','race'].includes(A.tab())) void refresh();
   }
   setInterval(() => {
+    if (!['team','scheduleImport','race'].includes(A.tab())) void checkAthleteMessages();
     if (document.visibilityState==='visible' && ['team','scheduleImport','race'].includes(A.tab())) void refresh();
   },20000);
   window.addEventListener('online', () => void refresh());
