@@ -240,6 +240,22 @@ test('planned races remain visible and can be completed without duplicates',asyn
   await page.locator('[data-team-form=meet]').getByRole('button',{name:'Opslaan'}).click();
   await expect(page.getByText('Bestaande indoorwedstrijd',{exact:true})).toHaveCount(1);
   await expect(page.getByText('60 m',{exact:true})).toBeVisible();
+  await page.locator('[data-tab=plan]').click();
+  await page.locator('[data-edit="old-race"]').click();
+  await page.locator('#tdate').fill('2027-01-24');
+  await page.locator('#tstart').fill('15:00');
+  await page.locator('#trainingForm button[type=submit]').click();
+  await page.locator('[data-tab=race]').click();
+  await page.locator('[data-team-meet="training:old-race"]').click();
+  const form=page.locator('[data-team-form=meet]');
+  await expect(form.locator('[name=date]')).toHaveValue('2027-01-24');
+  await expect(form.locator('[name=time]')).toHaveValue('15:00');
+  await expect(form.locator('[name=event]')).toHaveValue('60 m');
+  await form.locator('[name=date]').fill('2027-01-25');
+  await form.getByRole('button',{name:'Opslaan'}).click();
+  await page.locator('[data-tab=plan]').click();
+  await page.locator('[data-edit="old-race"]').click();
+  await expect(page.locator('#tdate')).toHaveValue('2027-01-25');
 });
 
 test('accidental trainer activation can be reversed and the account can pair as an athlete',async ({page})=>{
@@ -403,4 +419,51 @@ test('own published planning, independent filters and read-only linked athlete p
   await expect(preview.getByText('Atleetperspectief · alleen-lezen')).toHaveCount(0);
   await expect(athlete.getByText('Er zijn nog geen atleten gekoppeld.')).toBeVisible();
   expect(backend('athlete','stride_user_data','read').data.snapshot).toEqual(snapshot);
+});
+
+test('maartafkortingen, ongeldige datum en twee trainingen op dezelfde dag',async ({page})=>{
+  const training={id:'duur',name:'Duurloop',type:'Duurloop',date:'2027-03-02',start:'09:00',sets:[],strength:[],duration:60};
+  await page.addInitScript(training=>localStorage.setItem('stride-online-v1',JSON.stringify({
+    paces:{cols:[],rows:[]},weights:[],trainings:[training]
+  })),training);
+  await setup(page,()=>({data:null}),null);
+  await page.locator('[data-tab=scheduleImport]').click();
+  const raw=['1 mrt Sprint','3x200m','31 februari','4x800m','2 mrt. Fiets','Rustig fietsen'].join('\n');
+  async function preview(){
+    await page.getByText('Of plak de tekst uit je schema',{exact:true}).click();
+    await page.locator('#scheduleText').fill(raw);
+    await page.locator('[data-parse-text]').click();
+  }
+  await preview();
+  await expect(page.getByText(/Datum niet herkend: 31 februari/)).toBeVisible();
+  const choices=page.locator('[data-import-choice]');
+  await expect(choices).toHaveCount(2);
+  await expect(choices.nth(1)).not.toBeChecked();
+  await expect(page.getByText(/Mogelijke overlap met Duurloop/)).toBeVisible();
+  await choices.nth(1).check();
+  await page.locator('[data-commit-schedule]').first().click();
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('stride-online-v1')).trainings);
+  expect(saved.map(t=>[t.name,t.date])).toEqual([['Duurloop','2027-03-02'],['Sprint','2027-03-01'],['Fiets','2027-03-02']]);
+  expect(saved[1].notes).not.toContain('800m');
+  await preview();
+  await expect(choices.nth(0)).toBeDisabled();
+  await expect(choices.nth(1)).toBeDisabled();
+});
+
+test('periode voor groepsevaluaties blijft onafhankelijk van de trainingsplanning',async ({page})=>{
+  const backend=mockBackend();
+  backend('coach','stride_enable_coach','rpc',{p_name:'Trainer',p_confirm:true});
+  const code=backend('coach','stride_coaches','read').data.pairing_code;
+  backend('atleet','stride_join_coach','rpc',{p_name:'Atleet',p_code:code});
+  const trainings=['2027-01-04','2026-12-10','2026-09-10'].map(date=>({id:date,date,name:'Looptraining',type:'Baantraining',sets:[],log:{feeling:'Goed',times:[]}}));
+  backend('atleet','stride_save_snapshot','rpc',{p_snapshot:{trainings}});
+  await setup(page,backend,'coach','/?trainer=1');
+  const overview=page.locator('.card').filter({has:page.getByRole('heading',{name:'Groepsoverzicht'})});
+  await expect(overview).toContainText('2 geëvalueerd');
+  const today=page.locator('#stride-group-training').getByRole('button',{name:'Vandaag',exact:true});
+  await today.click();
+  await expect(overview).toContainText('2 geëvalueerd');
+  await page.locator('#stride-dashboard-period').selectOption('7');
+  await expect(overview).toContainText('1 geëvalueerd');
+  await expect(today).toHaveAttribute('aria-pressed','true');
 });

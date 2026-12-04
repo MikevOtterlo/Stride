@@ -147,7 +147,7 @@ window.createStrideTeam = function createTeam(A) {
       </form>`}${status()}</div>`;
   }
 
-  function recent(id, scope = groupScope) {
+  function recent(id, scope) {
     const start = dayObj(today());
     start.setDate(start.getDate() - period + 1);
     const from = A.dateKey(start);
@@ -207,7 +207,7 @@ window.createStrideTeam = function createTeam(A) {
     return `<div class="card"><div class="row between"><h2>Groepsoverzicht</h2>
       <label>Periode evaluaties<select id="stride-dashboard-period">${[7,28,90].map(n => `<option value="${n}" ${n===period?'selected':''}>Afgelopen ${n} dagen</option>`).join('')}</select></label></div>
       <ul class="team-list">${roster.map(row => {
-        const logs = recent(row.athlete_id), last = logs[0];
+        const logs = recent(row.athlete_id, 'recent'), last = logs[0];
         const description = !athleteLogs.get(row.athlete_id) ? (pending ? 'Laden…' : 'Gegevens niet beschikbaar') :
           last ? logs.length+' geëvalueerd · '+fmtDate(last.date,{day:'numeric', month:'short'})+' · '+last.name+(last.log?.feeling?' · '+last.log.feeling:'') : 'Geen evaluaties in deze periode';
         return `<li class="row between"><div><strong>${esc(row.athlete_name)}</strong><small>${esc(description)}</small></div>
@@ -406,7 +406,7 @@ window.createStrideTeam = function createTeam(A) {
     if (type === 'meet' && edit && !A.trainerMode()) {
       const meet = {id:edit.id||A.uid(),name,date:fields.get('date'),time:fields.get('time'),event:fields.get('event').trim(),place:fields.get('place').trim()};
       if (!A.validMeet(meet)) { alert('Vul een geldige datum, wedstrijdnaam en onderdeel in.'); return; }
-      if (!A.saveRaces(A.races().filter(race => race.id !== meet.id).concat(meet))) return;
+      if (!A.saveRaces(A.races().filter(race => race.id !== meet.id).concat(meet),meet)) return;
       month = meet.date.slice(0,7);
       day = '';
       edit = null;
@@ -425,7 +425,6 @@ window.createStrideTeam = function createTeam(A) {
   document.addEventListener('change', event => {
     if (event.target.id === 'stride-dashboard-period') {
       period = Number(event.target.value);
-      groupScope = 'recent';
       draw(true);
       document.querySelector('#stride-dashboard-period')?.focus();
       return;
