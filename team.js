@@ -58,7 +58,7 @@ window.createStrideTeam = function createTeam(A) {
         connected = name;
       }
       if (A.trainerMode() && coach && tab === 'team') {
-        const linked = data(await db.from('stride_coach_links').select('athlete_id,athlete_name').order('athlete_name'));
+        const linked = data(await db.rpc('stride_team_roster'));
         if (id !== version) return;
         roster = linked;
         selected = linked.some(row => row.athlete_id === selected) ? selected : linked[0]?.athlete_id || '';
@@ -147,23 +147,35 @@ window.createStrideTeam = function createTeam(A) {
       </form>`}${status()}</div>`;
   }
 
+  function schemaLabel(row) {
+    if (row?.schema_variant === 'u20') return 'U18/U20';
+    if (row?.schema_variant === 'general') return 'Senioren';
+    return 'Nog niet gesynchroniseerd';
+  }
+
+  function matchesScope(date, scope) {
+    if (scope === 'today') return date === today();
+    if (scope === 'upcoming') return date >= today();
+    return true;
+  }
+
   function recent(id, scope) {
     const start = dayObj(today());
     start.setDate(start.getDate() - period + 1);
     const from = A.dateKey(start);
-    return (athleteLogs.get(id) || []).filter(t => scope === 'today' ? t?.date === today() : scope === 'all' ? typeof t?.date === 'string' : t?.date >= from && t.date <= today())
+    return (athleteLogs.get(id) || []).filter(t => typeof t?.date === 'string' && (scope === 'recent' ? t.date >= from && t.date <= today() : matchesScope(t.date, scope)))
       .sort((a,b) => b.date.localeCompare(a.date) || (b.start || '').localeCompare(a.start || ''));
   }
 
   function filter(scope, active, label) {
     return `<div class="stride-training-filter row" role="group" aria-label="${esc(label)}">${[
-      ['today','Vandaag'], ['all','Altijd']
+      ['today','Vandaag'], ['upcoming','Vanaf vandaag'], ['all','Altijd']
     ].map(([value,text]) => `<button type="button" class="small" data-training-scope="${scope}" data-training-value="${value}" aria-pressed="${active === value}">${text}</button>`).join('')}</div>`;
   }
 
   function trainingList(trainings, scope, empty) {
     const visible = (trainings || []).filter(t => t && /^\d{4}-\d{2}-\d{2}$/.test(t.date) &&
-      !isNaN(dayObj(t.date)) && (scope !== 'today' || t.date === today()))
+      !isNaN(dayObj(t.date)) && matchesScope(t.date, scope))
       .sort((a,b) => a.date.localeCompare(b.date) || String(a.start || '').localeCompare(String(b.start || '')));
     if (!visible.length) return `<p>${esc(empty)}</p>`;
     return `<div class="stride-training-list">${visible.map(t => {
@@ -182,16 +194,16 @@ window.createStrideTeam = function createTeam(A) {
     const trainings = schedules.flatMap(s => Array.isArray(s.trainings)
       ? s.trainings.filter(Boolean).map(t => ({...t,schedule:s.title})) : []);
     return `<section class="card" id="stride-group-training"><h2>Gezamenlijke trainingsplanning</h2>
-      ${filter('group', groupScope === 'today' ? 'today' : 'all', 'Gezamenlijke trainingen')}
+      ${filter('group', groupScope, 'Gezamenlijke trainingen')}
       ${trainingList(trainings, groupScope, pending ? 'Planning laden…' :
-        groupScope === 'today' ? 'Vandaag staan er geen trainingen in je gepubliceerde schema’s.' : 'Je hebt nog geen trainingen gepubliceerd.')}
+        groupScope === 'today' ? 'Vandaag staan er geen trainingen in je gepubliceerde schema’s.' : groupScope === 'upcoming' ? 'Vanaf vandaag staan er geen trainingen in je gepubliceerde schema’s.' : 'Je hebt nog geen trainingen gepubliceerd.')}
     </section>`;
   }
 
   function personalPlanning(scope) {
     if (!Array.isArray(plan) || planAthlete !== selected) return `<p role="status">${pending ? 'Planning laden…' : 'Planning niet beschikbaar. Ververs om opnieuw te proberen.'}</p>`;
     return trainingList(plan.filter(A.isScheduled), scope, scope === 'today'
-      ? 'Vandaag staan er geen trainingen in deze planning.' : 'Deze atleet heeft nog geen trainingen gesynchroniseerd.');
+      ? 'Vandaag staan er geen trainingen in deze planning.' : scope === 'upcoming' ? 'Vanaf vandaag staan er geen trainingen in deze planning.' : 'Deze atleet heeft nog geen trainingen gesynchroniseerd.');
   }
 
   function athletePreview() {
@@ -210,7 +222,7 @@ window.createStrideTeam = function createTeam(A) {
         const logs = recent(row.athlete_id, 'recent'), last = logs[0];
         const description = !athleteLogs.get(row.athlete_id) ? (pending ? 'Laden…' : 'Gegevens niet beschikbaar') :
           last ? logs.length+' geëvalueerd · '+fmtDate(last.date,{day:'numeric', month:'short'})+' · '+last.name+(last.log?.feeling?' · '+last.log.feeling:'') : 'Geen evaluaties in deze periode';
-        return `<li class="row between"><div><strong>${esc(row.athlete_name)}</strong><small>${esc(description)}</small></div>
+        return `<li class="row between"><div><strong>${esc(row.athlete_name)}</strong> <span class="tag">${schemaLabel(row)}</span><small>${esc(description)}</small></div>
           <button data-dashboard-athlete="${esc(row.athlete_id)}" aria-label="Dashboard van ${esc(row.athlete_name)}">Bekijk dashboard</button></li>`;
       }).join('')}</ul></div>`;
   }
@@ -225,7 +237,7 @@ window.createStrideTeam = function createTeam(A) {
       ${roster.length ? groupDashboard() : ''}
       <div class="card" id="stride-athlete-dashboard" tabindex="-1"><h2>${selected ? 'Dashboard van '+esc(roster.find(row => row.athlete_id===selected)?.athlete_name || '') : 'Trainingsevaluaties'}</h2>${roster.length ? `
         <div class="row between"><label>Atleet<select id="stride-feedback-athlete">${roster.map(row => `
-          <option value="${esc(row.athlete_id)}" ${row.athlete_id === selected ? 'selected' : ''}>${esc(row.athlete_name)}</option>`).join('')}</select></label>
+          <option value="${esc(row.athlete_id)}" ${row.athlete_id === selected ? 'selected' : ''}>${esc(row.athlete_name)} · ${schemaLabel(row)}</option>`).join('')}</select></label>
           <button data-team-action="remove">Koppeling verbreken</button></div>
         <button data-team-action="preview">Bekijk als atleet</button>
         ${filter('athlete', athleteScope, 'Trainingen van deze atleet')}
@@ -451,7 +463,7 @@ window.createStrideTeam = function createTeam(A) {
     if (!target) return;
     const scope = target.dataset.trainingScope;
     const value = target.dataset.trainingValue;
-    if (scope && ['today','all'].includes(value)) {
+    if (scope && ['today','upcoming','all'].includes(value)) {
       if (scope === 'group') groupScope = value;
       if (scope === 'athlete') athleteScope = value;
       if (scope === 'preview') previewScope = value;

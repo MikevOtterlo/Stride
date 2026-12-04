@@ -13,6 +13,9 @@ function mockBackend() {
     }
     if (action === 'insert') {schedules.push({...body,coach:key});return {data:null};}
     if (action === 'delete') {links.delete(body);return {data:null};}
+    if (table === 'stride_team_roster') return {data:[...links.values()].filter(row=>row.coach===key).map(row=>({
+      ...row, schema_variant:snapshots.has(row.athlete_id) ? snapshots.get(row.athlete_id).snapshot.importGroup || 'general' : null
+    }))};
     if (table === 'stride_linked_coach_name') return {data:profiles.get(pair?.coach)?.name || null};
     if (table === 'stride_enable_coach') {
       if (!body.p_confirm) return {error:{message:'Bevestig dat je trainer bent.'}};
@@ -371,14 +374,15 @@ test('own published planning, independent filters and read-only linked athlete p
   const backend = mockBackend();
   const training = (id,name,date) => ({id,name,date,type:'Baan',start:'18:00',sets:[{distance:200,reps:3}]});
   const today = training('a','Vandaag op de baan','2027-01-05');
+  const yesterday = training('past','Gisteren op de baan','2027-01-04');
   const tomorrow = training('b','Morgen op de baan','2027-01-06');
   const privateTraining = training('private','Planning van een andere atleet','2027-01-05');
   backend('coach','stride_enable_coach','rpc',{p_name:'Trainer Test',p_confirm:true});
   const code = backend('coach','stride_coaches','read').data.pairing_code;
   backend('athlete','stride_join_coach','rpc',{p_name:'Atleet Test',p_code:code});
-  backend('coach','stride_coach_schedules','insert',{id:'own',title:'Eigen upload',trainings:[today,tomorrow]});
+  backend('coach','stride_coach_schedules','insert',{id:'own',title:'Eigen upload',trainings:[yesterday,today,tomorrow]});
   backend('another-coach','stride_coach_schedules','insert',{id:'other',title:'Andere upload',trainings:[privateTraining]});
-  const snapshot = {paces:{cols:[],rows:[]},trainings:[today,tomorrow]};
+  const snapshot = {paces:{cols:[],rows:[]},trainings:[yesterday,today,tomorrow]};
   backend('athlete','stride_save_snapshot','rpc',{p_snapshot:snapshot});
   await setup(page,backend,'coach','/?trainer=1');
   const group = page.locator('#stride-group-training');
@@ -389,6 +393,11 @@ test('own published planning, independent filters and read-only linked athlete p
   await expect(personal).toBeVisible();
   await expect(group.getByText(/Eigen upload/).first()).toBeVisible();
   await expect(page.getByText('Planning van een andere atleet')).toHaveCount(0);
+  await expect(page.locator('.team-list').getByText('Senioren',{exact:true})).toBeVisible();
+  await group.getByRole('button',{name:'Vanaf vandaag',exact:true}).click();
+  await expect(group.getByText('Gisteren op de baan')).toHaveCount(0);
+  await expect(group.getByText('Vandaag op de baan')).toBeVisible();
+  await expect(own).toBeVisible();
   await group.getByRole('button',{name:'Vandaag',exact:true}).click();
   await expect(own).toHaveCount(0);
   await expect(personal).toBeVisible();
