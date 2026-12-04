@@ -237,8 +237,9 @@ window.createStrideTeam = function createTeam(A) {
       ${roster.length ? groupDashboard() : ''}
       <div class="card" id="stride-athlete-dashboard" tabindex="-1"><h2>${selected ? 'Dashboard van '+esc(roster.find(row => row.athlete_id===selected)?.athlete_name || '') : 'Trainingsevaluaties'}</h2>${roster.length ? `
         <div class="row between"><label>Atleet<select id="stride-feedback-athlete">${roster.map(row => `
-          <option value="${esc(row.athlete_id)}" ${row.athlete_id === selected ? 'selected' : ''}>${esc(row.athlete_name)} · ${schemaLabel(row)}</option>`).join('')}</select></label>
+          <option value="${esc(row.athlete_id)}" ${row.athlete_id === selected ? 'selected' : ''}>${esc(row.athlete_name)}</option>`).join('')}</select></label>
           <button data-team-action="remove">Koppeling verbreken</button></div>
+        <p>Schema <strong>${schemaLabel(roster.find(row => row.athlete_id === selected))}</strong></p>
         <button data-team-action="preview">Bekijk als atleet</button>
         ${filter('athlete', athleteScope, 'Trainingen van deze atleet')}
         <h3>Trainingsplanning</h3>${personalPlanning(athleteScope)}
