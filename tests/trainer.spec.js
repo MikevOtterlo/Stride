@@ -506,7 +506,7 @@ test('athlete quote is acknowledged across devices and excluded from trainer mod
 
 test('atleet kan elke nieuwe schema-upload één keer negeren of direct plannen', async ({page}) => {
   const backend = mockBackend(), queue = [];
-  const training = {name:'Nieuwe sprinttraining',type:'Baan',date:'2027-01-06',start:'18:00',sets:[],strength:[]};
+  const training = {name:'Nieuwe sprinttraining',type:'Baan',date:'2027-01-06',start:'18:00',duration:60,sets:[],strength:[]};
   const source = (key,table,action,body) => table === 'stride_claim_schedule_notice'
     ? {data:queue.shift() || null} : backend(key,table,action,body);
   await setup(page,source,'athlete');
