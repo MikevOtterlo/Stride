@@ -18,12 +18,13 @@ const source=fs.readFileSync('account.js','utf8');
 const localSource=source
   .replace(/https:\/\/[a-z0-9]+\.supabase\.co/g,api.replace(/\/$/,''))
   .replace(/sb_publishable_[a-zA-Z0-9_-]+/g,anon)
+  .replaceAll('https://stride-nine-pied.vercel.app/',site)
   .replaceAll('https://mikevotterlo.github.io/Stride/',site);
 assert.notEqual(localSource,source);
 assert.ok(!/https:\/\/[a-z0-9]+\.supabase\.co/.test(localSource),'Hosted endpoint still present');
 assert.ok(localSource.includes(anon) && !localSource.includes(admin),'Only the local public key may reach the browser');
-const assets=new Map([['/','index.html'],['/index.html','index.html'],['/account.js','account.js'],['/manifest.json','manifest.json'],['/sw.js','sw.js'],['/icon.svg','icon.svg'],['/icon-180.png','icon-180.png'],['/icon-192.png','icon-192.png'],['/icon-512.png','icon-512.png']]);
-const types={html:'text/html; charset=utf-8',js:'application/javascript; charset=utf-8',json:'application/json',svg:'image/svg+xml',png:'image/png'};
+const assets=new Map([['/','index.html'],['/index.html','index.html'],['/account.js','account.js'],['/usage.js','usage.js'],['/team.js','team.js'],['/core.js','core.js'],['/stride-team.css','stride-team.css'],['/manifest-trainer.json','manifest-trainer.json'],['/manifest.json','manifest.json'],['/sw.js','sw.js'],['/icon.svg','icon.svg'],['/icon-180.png','icon-180.png'],['/icon-192.png','icon-192.png'],['/icon-512.png','icon-512.png']]);
+const types={css:'text/css; charset=utf-8',html:'text/html; charset=utf-8',js:'application/javascript; charset=utf-8',json:'application/json',svg:'image/svg+xml',png:'image/png'};
 const server=http.createServer((req,res)=>{
   const path=assets.get(new URL(req.url,site).pathname);
   if(!path){res.writeHead(404);res.end();return}
