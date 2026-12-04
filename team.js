@@ -60,7 +60,10 @@ window.createStrideTeam = function createTeam(A) {
     return result.data;
   }
 
+  let athleteQuery = '';
+
   function accountChanged(next, client) {
+    athleteQuery = '';
     session++;
     quoteDialog?.close();
     quoteChecked = quoteLoading = false;
@@ -270,13 +273,22 @@ window.createStrideTeam = function createTeam(A) {
   function groupDashboard() {
     return `<div class="card"><div class="row between"><h2>Groepsoverzicht</h2>
       <label>Periode evaluaties<select id="stride-dashboard-period">${[7,28,90].map(n => `<option value="${n}" ${n===period?'selected':''}>Afgelopen ${n} dagen</option>`).join('')}</select></label></div>
-      <ul class="team-list">${roster.map(row => {
+      <label>Zoek op naam<input type="search" id="stride-athlete-search" value="${esc(athleteQuery)}" placeholder="Voor- of achternaam"></label>
+      <div id="stride-athlete-results">${athleteResults()}</div></div>`;
+  }
+
+  function athleteResults() {
+    const normalize = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const words = normalize(athleteQuery).trim().split(/\s+/);
+    const matches = roster.filter(row => words.every(word => normalize(row.athlete_name).includes(word)));
+    if (!matches.length) return '<p role="status">Geen atleten gevonden.</p>';
+    return `<ul class="team-list">${matches.map(row => {
         const logs = recent(row.athlete_id, 'recent'), last = logs[0];
         const description = !athleteLogs.get(row.athlete_id) ? (pending ? 'Laden…' : 'Gegevens niet beschikbaar') :
           last ? logs.length+' geëvalueerd · '+fmtDate(last.date,{day:'numeric', month:'short'})+' · '+last.name+(last.log?.feeling?' · '+last.log.feeling:'') : 'Geen evaluaties in deze periode';
         return `<li class="row between"><div><strong>${esc(row.athlete_name)}</strong> <span class="tag">${schemaLabel(row)}</span><small>${esc(description)}</small></div>
           <button data-dashboard-athlete="${esc(row.athlete_id)}" aria-label="Dashboard van ${esc(row.athlete_name)}">Bekijk dashboard</button></li>`;
-      }).join('')}</ul></div>`;
+      }).join('')}</ul>`;
   }
 
   function trainerView() {
@@ -485,6 +497,12 @@ window.createStrideTeam = function createTeam(A) {
     if (type === 'join' && !A.trainerMode() && !coach) {
       void write(() => api.rpc('stride_join_coach',{p_name:name,p_code:fields.get('code')}), 'Trainer gekoppeld.', () => {ready = false;});
     }
+  });
+
+  document.addEventListener('input', event => {
+    if (event.target.id !== 'stride-athlete-search') return;
+    athleteQuery = event.target.value;
+    document.getElementById('stride-athlete-results').innerHTML = athleteResults();
   });
 
   document.addEventListener('change', event => {
