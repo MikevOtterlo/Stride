@@ -476,3 +476,30 @@ test('periode voor groepsevaluaties blijft onafhankelijk van de trainingsplannin
   await expect(overview).toContainText('1 geëvalueerd');
   await expect(today).toHaveAttribute('aria-pressed','true');
 });
+
+test('athlete quote is acknowledged across devices and excluded from trainer mode', async ({page,browser}) => {
+  const backend = mockBackend(), pending = new Set(['athlete','second']);
+  function quoteBackend(user, table, action, body) {
+    if (table !== 'stride_athlete_quote_dec04') return backend(user,table,action,body);
+    if (body.acknowledge) pending.delete(user);
+    return {data:pending.has(user)};
+  }
+  await setup(page,quoteBackend,'athlete');
+  const dialog = page.getByRole('dialog',{name:'Quote van de dag'});
+  await expect(dialog).toContainText('Geloof in jezelf. Een aardappel heeft ook geen ogen en weet ook niet waar hij naartoe gaat.');
+  await dialog.getByRole('button',{name:'Begrepen'}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(pending.has('athlete')).toBe(false);
+  const device = await browser.newContext({baseURL:new URL(page.url()).origin});
+  try {
+    const other = await device.newPage();
+    await setup(other,quoteBackend,'athlete');
+    await expect(other.getByRole('dialog',{name:'Quote van de dag'})).toHaveCount(0);
+    const trainer = await device.newPage();
+    await setup(trainer,quoteBackend,'second','/?trainer=1');
+    await expect(trainer.getByRole('heading',{name:'Trainersaccount activeren'})).toBeVisible();
+    await expect(other.getByRole('dialog',{name:'Quote van de dag'})).toHaveCount(0);
+    await expect(trainer.getByRole('dialog',{name:'Quote van de dag'})).toHaveCount(0);
+    expect(pending.has('second')).toBe(true);
+  } finally { await device.close(); }
+});

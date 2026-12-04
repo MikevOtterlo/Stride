@@ -7,6 +7,54 @@ window.createStrideTeam = function createTeam(A) {
   let version = 0, session = 0, pending = false, writing = false, ready = false, error = '', notice = '';
   let month = today().slice(0, 7), day = '', edit = null, lastPanel, lastHtml, publication;
 
+  let quoteDialog, quoteChecked = false, quoteLoading = false;
+
+  async function checkAthleteQuote() {
+    if (!user || A.trainerMode() || coach || quoteChecked || quoteLoading || document.visibilityState !== 'visible' || document.querySelector('dialog[open]')) return;
+    const generation = session, db = api;
+    quoteLoading = true;
+    try {
+      const result = await db.rpc('stride_athlete_quote_dec04', {acknowledge:false});
+      if (generation !== session || result?.error || typeof result?.data !== 'boolean') return;
+      if (!result.data) { quoteChecked = true; return; }
+      if (coach || A.trainerMode() || document.visibilityState !== 'visible' || document.querySelector('dialog[open]')) return;
+
+      const dialog = document.createElement('dialog');
+      dialog.setAttribute('aria-labelledby', 'stride-quote-title');
+      dialog.innerHTML = '<h2 id="stride-quote-title">Quote van de dag</h2><p>“Geloof in jezelf. Een aardappel heeft ook geen ogen en weet ook niet waar hij naartoe gaat.”</p><p role="status"></p><button class="primary" type="button">Begrepen</button>';
+      const button = dialog.querySelector('button');
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const saved = await db.rpc('stride_athlete_quote_dec04', {acknowledge:true});
+          if (generation !== session) return;
+          if (saved?.error || saved?.data !== false) throw new Error();
+          quoteChecked = true;
+          dialog.close();
+        } catch {
+          dialog.querySelector('[role=status]').textContent = 'Bevestigen is niet gelukt. Probeer het opnieuw.';
+          button.disabled = false;
+        }
+      };
+      dialog.oncancel = event => { event.preventDefault(); button.click(); };
+      dialog.onclose = () => {
+        dialog.remove();
+        if (quoteDialog === dialog) quoteDialog = null;
+      };
+      quoteDialog = dialog;
+      document.body.append(dialog);
+      dialog.showModal();
+    } catch {
+      // Retry when connectivity returns or the app becomes visible again.
+    } finally {
+      if (generation === session) quoteLoading = false;
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => { if (ready) void checkAthleteQuote(); });
+  document.addEventListener('close', () => { if (ready) void checkAthleteQuote(); }, true);
+  window.addEventListener('online', () => { if (ready) void checkAthleteQuote(); });
+
   function data(result) {
     if (result.error) throw result.error;
     return result.data;
@@ -14,6 +62,8 @@ window.createStrideTeam = function createTeam(A) {
 
   function accountChanged(next, client) {
     session++;
+    quoteDialog?.close();
+    quoteChecked = quoteLoading = false;
     version++;
     user = next;
     api = client;
@@ -44,6 +94,8 @@ window.createStrideTeam = function createTeam(A) {
       const roleChanged = !!coach !== !!profile;
       coach = profile;
       ready = true;
+      if (coach) quoteDialog?.close();
+      else void checkAthleteQuote();
       if (!coach) {
         preview = false;
         plan = null;
