@@ -380,9 +380,11 @@ window.createStrideTeam = function createTeam(A) {
       const strength = Array.isArray(training.strength) ? training.strength : [];
       const weights = Array.isArray(training.weights) ? training.weights : [];
       const run = sets.map((set, i) => {
-        const values = Array.isArray(times[i]) ? times[i].map((time, j) => time ? `<li>Herhaling ${j+1}: ${esc(A.showTime(time))}</li>` : '').join('') : '';
+        const measure = Number(set?.distance) > 0 ? set.distance + (set.kind === 'minutes' ? ' min' : ' m') : '';
+        const heading = [set?.label, measure && (set.reps ? set.reps+' × '+measure : measure)].filter(Boolean).join(' · ') || 'Serie '+(i+1);
+        const values = Array.isArray(times[i]) ? times[i].map((time, j) => time ? `<li>Herhaling ${j+1}${measure ? ' · '+esc(measure) : ''}: ${esc(A.showTime(time))}</li>` : '').join('') : '';
         const target = log.targets?.[i];
-        return values || target ? `<li><strong>${esc(set?.label || (set?.reps+' × '+set?.distance+(set?.kind==='minutes'?' min':' m')))}</strong>
+        return values || target || measure ? `<li><strong>${esc(heading)}</strong>
           ${target ? `<div>Streeftijd ${esc(A.showTime(target))}</div>` : ''}${values ? `<ul>${values}</ul>` : ''}</li>` : '';
       }).join('');
       const lifting = weights.map(row => {
@@ -392,7 +394,7 @@ window.createStrideTeam = function createTeam(A) {
       return `<details class="team-feedback" data-feedback-id="${esc(training.id)}">
         <summary>${esc(training.name)} · ${esc(date)}${training.start ? ' · '+esc(training.start) : ''} · ${esc(log.feeling)}</summary>
         ${log.comment ? `<p class="team-notes">${esc(log.comment)}</p>` : ''}
-        ${run ? `<h3>Gelopen tijden</h3><ul>${run}</ul>` : ''}
+        ${run ? `<h3>Afstanden en tijden</h3><ul>${run}</ul>` : ''}
         ${lifting ? `<h3>Kracht</h3><ul>${lifting}</ul>` : ''}
         ${!run && !lifting && !log.comment ? '<p>De atleet heeft het trainingsgevoel ingevuld.</p>' : ''}
       </details>`;
