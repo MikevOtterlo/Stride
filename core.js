@@ -125,7 +125,7 @@
       [[kneeUp,mix(kneeUp,{lk:[144,91,-57],lf:[146,50,-42]})], 'Sta op één been en til de andere knie op tot ongeveer heuphoogte.', 'Draai je opgetilde knie rustig naar buiten vanuit de heup en breng hem terug naar voren. Blijf rechtop staan.'],
       // Schouders
       [[pull,mix(pull,{le:[136,163,-40],re:[135,166,43],lh:[132,186,-49],rh:[131,189,49]}),mix(pull,{le:[112,138,-42],re:[112,138,42],lh:[91,124,-49],rh:[91,124,49]})], 'Houd een soepel elastiek breed vast met beide handen vóór je lichaam.', 'Breng het elastiek met lange armen over je hoofd en zo ver achter je als comfortabel voelt. Beweeg rustig terug.'],
-      [[mix(stand,{...overhead,lf:[135,4,-21],rf:[135,4,21],prop:'stick'}),mix(squat,{hip:[113,54,0],shoulder:[139,101,0],lk:[153,43,-23],rk:[153,43,23],lf:[135,4,-21],rf:[135,4,21],le:[141,129,-26],re:[141,129,26],lh:[139,154,-29],rh:[139,154,29],prop:'stick'})], 'Zet je voeten ongeveer op schouderbreedte en houd een lichte stok boven je hoofd.', 'Zak tussen je heupen met je hielen op de mat en je knieën in de richting van je tenen. Houd de stok boven je voeten en kom weer omhoog.'],
+      [[mix(stand,{...overhead,lf:[135,4,-21],rf:[135,4,21]}),mix(squat,{hip:[113,54,0],shoulder:[139,101,0],lk:[153,43,-23],rk:[153,43,23],lf:[135,4,-21],rf:[135,4,21],le:[141,129,-26],re:[141,129,26],lh:[139,154,-29],rh:[139,154,29]})], 'Zet je voeten ongeveer op schouderbreedte. Strek beide armen boven je hoofd met je handen iets breder dan je schouders.', 'Zak tussen je heupen met je hielen op de mat en je knieën in de richting van je tenen. Houd je armen omhoog en kom gecontroleerd weer overeind.'],
       [[pull,mix(pull,spread),pull,mix(pull,{le:[153,163,-25],re:[153,163,25],lh:[170,180,-25],rh:[170,180,25]}),mix(pull,{le:[138,163,-47],re:[138,163,47],lh:[135,180,-71],rh:[135,180,71]})], 'Houd het elastiek met twee handen vóór je, eerst op schouderhoogte.', 'Trek het rustig uit elkaar met je armen bijna gestrekt. Laat terugveren onder controle en herhaal met je handen wat hoger.']
     ];
   
@@ -183,7 +183,7 @@
       "Blijf op één been staan. Beweeg het gewicht in een boog over je hoofd.",
       "Til je knie op. Draai die knie rustig naar buiten en weer terug.",
       "Houd het elastiek breed vast. Beweeg het over je hoofd en weer terug.",
-      "Houd de stok boven je voeten. Zak door je knieën en houd je hielen laag.",
+      "Strek je armen boven je hoofd. Zak rustig en houd je hielen op de mat.",
       "Trek het elastiek uit elkaar. Laat rustig terugveren en herhaal wat hoger."
     ];
     const duration = 16000;
@@ -371,7 +371,7 @@
       for(const segment of segments) if(segment.layer>=0)segment.paint();
       if (pose.prop==='weight') ellipse(lerp(body.lh,body.rh,.5),7.5,6,0,'#a35b33');
       if (pose.prop==='weights') for(const hand of [body.lh,body.rh])ellipse(hand,6,5,0,'#a35b33');
-      if (pose.prop==='band'||pose.prop==='stick') line([body.lh,body.rh],'#a35b33',pose.prop==='band'?3:4);
+      if (pose.prop==='band') line([body.lh,body.rh],'#a35b33',3);
     }
 
     // Monotone kubische interpolatie: vloeiende overgangen zonder uitschieten voorbij een houding.
@@ -603,7 +603,7 @@
     return {mount, close};
   }
 
-    const exercises = Object.entries(groups).flatMap(([group, names]) => names.map(name => ({group, name, requiresEquipment: /gewicht|medicinebal|elastiek|overhead squat/i.test(name)})));
+    const exercises = Object.entries(groups).flatMap(([group, names]) => names.map(name => ({group, name, requiresEquipment: /gewicht|medicinebal|elastiek/i.test(name)})));
     const count = 8, activeMs = 40000, cycleMs = 60000;
 
     function shuffled(pool) {
@@ -629,13 +629,49 @@
         try { localStorage.setItem(storageKey, JSON.stringify({selected, remaining, allowEquipment})); } catch {}
       }
 
+      function balanced(selection) {
+        const groups = exercises.map(exercise => exercise.group);
+        return selection.length === count && [...new Set(groups)].every(group => {
+          const total = selection.filter(i => groups[i] === group).length;
+          return total >= 1 && total <= 2;
+        });
+      }
+
       function draw(keep = []) {
-        const pool = exercises.map((_,i) => i).filter(eligible);
-        selected = [...keep];
-        while (selected.length < count) {
-          if (!remaining.length) remaining = shuffled(pool.filter(i => !selected.includes(i)));
-          selected.push(remaining.shift());
+        const pools = new Map();
+        exercises.forEach(({group},i) => {
+          if (!pools.has(group)) pools.set(group, []);
+          if (eligible(i)) pools.get(group).push(i);
+        });
+
+        // Give every group a place before filling the three remaining places.
+        const groups = shuffled([...pools.keys()]);
+        const picks = new Set(keep);
+        remaining = remaining.filter(i => !picks.has(i));
+        selected = [];
+
+        function take(group) {
+          const pool = pools.get(group);
+          const kept = keep.find(i => pool.includes(i) && !selected.includes(i));
+          if (kept !== undefined) return kept;
+          let next = remaining.findIndex(i => pool.includes(i));
+          if (next === -1) {
+            next = remaining.length;
+            remaining.push(...shuffled(pool.filter(i => !selected.includes(i))));
+          }
+          return remaining.splice(next,1)[0];
         }
+
+        for (const group of groups) selected.push(take(group));
+        const doubles = groups.filter(group => pools.get(group).length >= 2);
+        // Repair a saved workout with as few replacements as possible.
+        const keptGroups = new Set(keep.filter(i => !selected.includes(i)).map(i => exercises[i].group));
+        const secondRound = [...doubles.filter(group => keptGroups.has(group)), ...doubles.filter(group => !keptGroups.has(group))];
+        for (const group of secondRound.slice(0,count-selected.length)) selected.push(take(group));
+        selected = keep.length
+          ? [...keep.filter(i => selected.includes(i)), ...selected.filter(i => !picks.has(i))]
+          : shuffled(selected);
+        remaining = [...remaining, ...keep.filter(i => !selected.includes(i))];
         save();
       }
 
@@ -665,9 +701,9 @@
             : [];
           selected = normalize(saved?.selected).slice(0,count);
           remaining = normalize(saved?.remaining).filter(i => !selected.includes(i));
-          if (selected.length === count && !current) save();
+          if (balanced(selected) && !current) save();
         } catch {}
-        if (selected.length < count) draw(selected);
+        if (!balanced(selected)) draw(selected);
       }
 
       function update() {
@@ -723,7 +759,7 @@
               </button>
               <small id="core-equipment-mode">${allowEquipment ? 'Lichaamsgewicht en attributen' : 'Alleen lichaamsgewicht'}</small>
             </div>
-            <p>Per oefening 40 seconden actief, gevolgd door 20 seconden rust.</p>
+            <p>Eén of twee oefeningen per groep. Per oefening 40 seconden actief, gevolgd door 20 seconden rust.</p>
             <ol class="core-list">${selected.map(i => `<li data-core-exercise><strong>${esc(exercises[i].name)}</strong><small>${esc(exercises[i].group)}</small></li>`).join('')}</ol>
           </div>
         </div>`;
