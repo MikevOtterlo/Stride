@@ -115,9 +115,22 @@ window.createStrideTeam = function createTeam(A) {
     return result.data;
   }
 
+  let favIds = new Set(), favTab = false;
+  function showBadge(name) {
+    let badge = document.getElementById('stride-membership');
+    if (!name) { badge?.remove(); return; }
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.id = 'stride-membership';
+      badge.className = 'tag';
+      (document.querySelector('header') || document.body).prepend(badge);
+    }
+    badge.textContent = '★ Lid van '+name;
+  }
   let athleteQuery = '';
 
   function accountChanged(next, client) {
+    favIds.clear(); favTab = false; showBadge(null);
     athleteQuery = '';
     session++;
     scheduleDialog?.close();
@@ -150,8 +163,12 @@ window.createStrideTeam = function createTeam(A) {
     const id = ++version, db = api;
     pending = true;
     try {
-      const profile = data(await db.from('stride_coaches').select('name,pairing_code').maybeSingle());
+      const profile = data(await db.from('stride_coaches').select('name,pairing_code,group_name,favorite_feedback').maybeSingle());
       if (id !== version) return;
+      const favorites = await db.rpc('stride_fav_info');
+      if (id !== version) return;
+      favIds = new Set(favorites?.data?.ids || []);
+      showBadge(!profile && favorites?.data?.badge);
       const roleChanged = !!coach !== !!profile;
       coach = profile;
       ready = true;
@@ -173,6 +190,7 @@ window.createStrideTeam = function createTeam(A) {
       if (A.trainerMode() && coach && tab === 'team') {
         const linked = data(await db.rpc('stride_team_roster'));
         if (id !== version) return;
+        linked.sort((a,b) => Number(favIds.has(b.athlete_id))-Number(favIds.has(a.athlete_id)));
         roster = linked;
         selected = linked.some(row => row.athlete_id === selected) ? selected : linked[0]?.athlete_id || '';
         if (selected !== planAthlete) {
@@ -193,6 +211,7 @@ window.createStrideTeam = function createTeam(A) {
         const entries = [];
         for (let i = 0; i < linked.length; i += 6) {
           const batch = await Promise.all(linked.slice(i, i + 6).map(async row => {
+            if (coach.favorite_feedback && !favIds.has(row.athlete_id)) return [row.athlete_id, null];
             const result = await db.rpc('stride_team_feedback', {p_athlete: row.athlete_id});
             return [row.athlete_id, result.error ? null : result.data.map(item => item.training)];
           }));
@@ -329,7 +348,13 @@ window.createStrideTeam = function createTeam(A) {
   }
 
   function groupDashboard() {
-    return `<div class="card"><div class="row between"><h2>Groepsoverzicht</h2>
+    const members = roster.filter(row => favIds.has(row.athlete_id));
+    const evaluations = members.flatMap(row => recent(row.athlete_id,'recent'));
+    return `<div class="card"><div class="row"><button data-fav-tab="all" aria-pressed="${!favTab}">Alle atleten</button><button data-fav-tab="favorites" aria-pressed="${favTab}">★ ${esc(coach.group_name || 'Favorieten')}</button></div>
+      ${!coach.group_name ? '<button data-name-favorites>Geef je favorietengroep een naam</button>' : ''}
+      <label>Feedback ontvangen van<select id="stride-feedback-scope"><option value="all">Alle atleten</option><option value="favorites" ${coach.favorite_feedback?'selected':''}>Alleen favorieten</option></select></label>
+      ${favTab ? `<h2>${esc(coach.group_name || 'Favorieten')}</h2><p><strong>${members.length}</strong> favorieten · <strong>${evaluations.length}</strong> beschikbare evaluaties in de afgelopen ${period} dagen</p>` : ''}
+      <div class="row between"><h2>Groepsoverzicht</h2>
       <label>Periode evaluaties<select id="stride-dashboard-period">${[7,28,90].map(n => `<option value="${n}" ${n===period?'selected':''}>Afgelopen ${n} dagen</option>`).join('')}</select></label></div>
       <label>Zoek op naam<input type="search" id="stride-athlete-search" value="${esc(athleteQuery)}" placeholder="Voor- of achternaam"></label>
       <div id="stride-athlete-results">${athleteResults()}</div></div>`;
@@ -338,14 +363,14 @@ window.createStrideTeam = function createTeam(A) {
   function athleteResults() {
     const normalize = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
     const words = normalize(athleteQuery).trim().split(/\s+/);
-    const matches = roster.filter(row => words.every(word => normalize(row.athlete_name).includes(word)));
+    const matches = roster.filter(row => (!favTab || favIds.has(row.athlete_id)) && words.every(word => normalize(row.athlete_name).includes(word)));
     if (!matches.length) return '<p role="status">Geen atleten gevonden.</p>';
     return `<ul class="team-list">${matches.map(row => {
         const logs = recent(row.athlete_id, 'recent'), last = logs[0];
-        const description = !athleteLogs.get(row.athlete_id) ? (pending ? 'Laden…' : 'Gegevens niet beschikbaar') :
+        const description = coach.favorite_feedback && !favIds.has(row.athlete_id) ? 'Feedback uitgefilterd' : !athleteLogs.get(row.athlete_id) ? (pending ? 'Laden…' : 'Gegevens niet beschikbaar') :
           last ? logs.length+' geëvalueerd · '+fmtDate(last.date,{day:'numeric', month:'short'})+' · '+last.name+(last.log?.feeling?' · '+last.log.feeling:'') : 'Geen evaluaties in deze periode';
         return `<li class="row between"><div><strong>${esc(row.athlete_name)}</strong> <span class="tag">${schemaLabel(row)}</span><small>${esc(description)}</small></div>
-          <button data-dashboard-athlete="${esc(row.athlete_id)}" aria-label="Dashboard van ${esc(row.athlete_name)}">Bekijk dashboard</button></li>`;
+          <button data-favorite="${esc(row.athlete_id)}" aria-pressed="${favIds.has(row.athlete_id)}">${favIds.has(row.athlete_id) ? "★ Favoriet" : "☆ Favoriet maken"}</button><button data-dashboard-athlete="${esc(row.athlete_id)}" aria-label="Dashboard van ${esc(row.athlete_name)}">Bekijk dashboard</button></li>`;
       }).join('')}</ul>`;
   }
 
@@ -356,7 +381,7 @@ window.createStrideTeam = function createTeam(A) {
       <input id="stride-code" class="team-code" readonly value="${esc(coach.pairing_code.match(/.{1,8}/g).join('-'))}">
       <button data-team-action="copy">Kopieer code</button>${status()}</div>
       ${ownPlanning()}
-      ${roster.length ? groupDashboard() : ''}
+      ${groupDashboard()}
       <div class="card" id="stride-athlete-dashboard" tabindex="-1"><h2>${selected ? 'Dashboard van '+esc(roster.find(row => row.athlete_id===selected)?.athlete_name || '') : 'Trainingsevaluaties'}</h2>${roster.length ? `
         <div class="row between"><label>Atleet<select id="stride-feedback-athlete">${roster.map(row => `
           <option value="${esc(row.athlete_id)}" ${row.athlete_id === selected ? 'selected' : ''}>${esc(row.athlete_name)}</option>`).join('')}</select></label>
@@ -369,6 +394,7 @@ window.createStrideTeam = function createTeam(A) {
   }
 
   function feedbackMarkup() {
+    if (coach?.favorite_feedback && !favIds.has(selected)) return '<p>Feedback staat ingesteld op alleen favorieten.</p>';
     if (!athleteLogs.get(selected)) return pending ? '<p>Evaluaties laden…</p>' : '<p>Gegevens niet beschikbaar. Ververs om opnieuw te proberen.</p>';
     const feedback = recent(selected, athleteScope);
     return feedback.length ? `<p><strong>${feedback.length}</strong> ${feedback.length === 1 ? "geëvalueerde training" : "geëvalueerde trainingen"}${athleteScope === 'today' ? ' vandaag' : ''}</p>` + feedback.map(training => {
@@ -566,6 +592,10 @@ window.createStrideTeam = function createTeam(A) {
   });
 
   document.addEventListener('change', event => {
+    if(event.target.id==='stride-feedback-scope') {
+      void write(()=>api.rpc('stride_fav_set',{p_value:event.target.value==='favorites'}),'Feedbackvoorkeur opgeslagen.');
+      return;
+    }
     if (event.target.id === 'stride-dashboard-period') {
       period = Number(event.target.value);
       draw(true);
@@ -600,6 +630,17 @@ window.createStrideTeam = function createTeam(A) {
       if (scope === 'preview') previewScope = value;
       draw(true);
       document.querySelector(`[data-training-scope="${scope}"][data-training-value="${value}"]`)?.focus();
+      return;
+    }
+    if (target.dataset.favTab) { favTab = target.dataset.favTab==='favorites'; athleteQuery=''; draw(true); return; }
+    if (target.hasAttribute('data-name-favorites') || target.dataset.favorite) {
+      const athlete = target.dataset.favorite;
+      const name = coach.group_name || prompt('Hoe wil je jouw favorietengroep noemen?')?.trim();
+      if (!name || name.length>60) { if(name) alert('Gebruik maximaal 60 tekens.'); return; }
+      void write(async () => {
+        if (!coach.group_name) data(await api.rpc('stride_fav_set',{p_name:name}));
+        return athlete ? api.rpc('stride_fav_set',{p_at:athlete,p_value:!favIds.has(athlete)}) : {data:null};
+      }, 'Favorietengroep bijgewerkt.');
       return;
     }
     if (target.dataset.dashboardAthlete) {
