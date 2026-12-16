@@ -125,7 +125,6 @@
       [[kneeUp,mix(kneeUp,{lk:[144,91,-57],lf:[146,50,-42]})], 'Sta op één been en til de andere knie op tot ongeveer heuphoogte.', 'Draai je opgetilde knie rustig naar buiten vanuit de heup en breng hem terug naar voren. Blijf rechtop staan.'],
       // Schouders
       [[pull,mix(pull,{le:[136,163,-40],re:[135,166,43],lh:[132,186,-49],rh:[131,189,49]}),mix(pull,{le:[112,138,-42],re:[112,138,42],lh:[91,124,-49],rh:[91,124,49]})], 'Houd een soepel elastiek breed vast met beide handen vóór je lichaam.', 'Breng het elastiek met lange armen over je hoofd en zo ver achter je als comfortabel voelt. Beweeg rustig terug.'],
-      [[mix(stand,{...overhead,lf:[135,4,-21],rf:[135,4,21]}),mix(squat,{hip:[113,54,0],shoulder:[139,101,0],lk:[153,43,-23],rk:[153,43,23],lf:[135,4,-21],rf:[135,4,21],le:[141,129,-26],re:[141,129,26],lh:[139,154,-29],rh:[139,154,29]})], 'Zet je voeten ongeveer op schouderbreedte. Strek beide armen boven je hoofd met je handen iets breder dan je schouders.', 'Zak tussen je heupen met je hielen op de mat en je knieën in de richting van je tenen. Houd je armen omhoog en kom gecontroleerd weer overeind.'],
       [[pull,mix(pull,spread),pull,mix(pull,{le:[153,163,-25],re:[153,163,25],lh:[170,180,-25],rh:[170,180,25]}),mix(pull,{le:[138,163,-47],re:[138,163,47],lh:[135,180,-71],rh:[135,180,71]})], 'Houd het elastiek met twee handen vóór je, eerst op schouderhoogte.', 'Trek het rustig uit elkaar met je armen bijna gestrekt. Laat terugveren onder controle en herhaal met je handen wat hoger.']
     ];
   
@@ -183,12 +182,11 @@
       "Blijf op één been staan. Beweeg het gewicht in een boog over je hoofd.",
       "Til je knie op. Draai die knie rustig naar buiten en weer terug.",
       "Houd het elastiek breed vast. Beweeg het over je hoofd en weer terug.",
-      "Strek je armen boven je hoofd. Zak rustig en houd je hielen op de mat.",
       "Trek het elastiek uit elkaar. Laat rustig terugveren en herhaal wat hoger."
     ];
     const duration = 16000;
     // Deze reeksen bevatten de volledige bewegingscyclus, inclusief de wissel van kant.
-    const cyclic = new Set([0,1,2,3,7,8,9,10,12,19,20,25,26,27,28,29,30,32,34,39,40,50,54]);
+    const cyclic = new Set([0,1,2,3,7,8,9,10,12,19,20,25,26,27,28,29,30,32,34,39,40,50,53]);
     let dialog, frame = null, deadline, speaking;
     function stop() {
       cancelAnimationFrame(frame);
@@ -630,9 +628,9 @@
       }
 
       function balanced(selection) {
-        const groups = exercises.map(exercise => exercise.group);
-        return selection.length === count && [...new Set(groups)].every(group => {
-          const total = selection.filter(i => groups[i] === group).length;
+        const groups = exercises.filter((_,i) => eligible(i)).map(exercise => exercise.group);
+        return selection.length === count && new Set(selection).size === count && selection.every(eligible) && [...new Set(groups)].every(group => {
+          const total = selection.filter(i => exercises[i].group === group).length;
           return total >= 1 && total <= 2;
         });
       }
@@ -640,8 +638,9 @@
       function draw(keep = []) {
         const pools = new Map();
         exercises.forEach(({group},i) => {
+          if (!eligible(i)) return;
           if (!pools.has(group)) pools.set(group, []);
-          if (eligible(i)) pools.get(group).push(i);
+          pools.get(group).push(i);
         });
 
         // Give every group a place before filling the three remaining places.
@@ -683,7 +682,7 @@
 
       function load() {
         const prefix = currentKey();
-        const key = prefix + '-core-v2';
+        const key = prefix + '-core-v3';
         if (key === storageKey) return;
         storageKey = key;
         pause();
@@ -693,11 +692,17 @@
         allowEquipment = true;
         try {
           const current = localStorage.getItem(key);
-          const saved = JSON.parse(current ?? localStorage.getItem(prefix + '-core-v1'));
+          const previous = localStorage.getItem(prefix + '-core-v2');
+          const saved = JSON.parse(current ?? previous ?? localStorage.getItem(prefix + '-core-v1'));
           allowEquipment = saved?.allowEquipment !== false;
-          // In v1 stonden beide armoefeningen los. Het nieuwe indexnummer 39 vervangt ze allebei.
+          // v1: combineer beide armoefeningen; v2: verwijder overhead squat (53).
+          const migrate = id => {
+            if (current) return id;
+            const old = previous || id < 40 ? id : id - 1;
+            return old === 53 ? -1 : old > 53 ? old - 1 : old;
+          };
           const normalize = ids => Array.isArray(ids)
-            ? [...new Set(ids.filter(Number.isInteger).map(id => current || id<40 ? id : id-1).filter(eligible))]
+            ? [...new Set(ids.filter(Number.isInteger).map(migrate).filter(eligible))]
             : [];
           selected = normalize(saved?.selected).slice(0,count);
           remaining = normalize(saved?.remaining).filter(i => !selected.includes(i));
@@ -759,7 +764,7 @@
               </button>
               <small id="core-equipment-mode">${allowEquipment ? 'Lichaamsgewicht en attributen' : 'Alleen lichaamsgewicht'}</small>
             </div>
-            <p>Eén of twee oefeningen per groep. Per oefening 40 seconden actief, gevolgd door 20 seconden rust.</p>
+            <p>Eén of twee oefeningen per beschikbare groep. Per oefening 40 seconden actief, gevolgd door 20 seconden rust.</p>
             <ol class="core-list">${selected.map(i => `<li data-core-exercise><strong>${esc(exercises[i].name)}</strong><small>${esc(exercises[i].group)}</small></li>`).join('')}</ol>
           </div>
         </div>`;
@@ -851,7 +856,6 @@
   ],
   "Schouders": [
     "Draai het elastiek om je lichaam",
-    "Overhead squat",
     "Trek het elastiek uit elkaar in verschillende houdingen"
   ]
 });
