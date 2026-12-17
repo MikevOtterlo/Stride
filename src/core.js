@@ -602,7 +602,7 @@
   }
 
     const exercises = Object.entries(groups).flatMap(([group, names]) => names.map(name => ({group, name, requiresEquipment: /gewicht|medicinebal|elastiek/i.test(name)})));
-    const count = 8, activeMs = 40000, cycleMs = 60000;
+    const count = 8;let activeMs=40000,cycleMs=60000;
 
     function shuffled(pool) {
       const ids = [...pool];
@@ -616,6 +616,8 @@
     window.createStrideCore = function({escape: esc, currentKey}) {
       const guide = createCoreGuide(exercises, esc);
       let selected = [], remaining = [], storageKey, allowEquipment = true;
+      let history=[],rounds=1,recorded=false
+      const logHtml=()=>history.map(x=>`<p>${esc(new Date(x.date).toLocaleString('nl-NL'))} · ${esc(x.minutes)} min</p><small>${esc(x.names.join(' · '))}</small>`).join('')||'Voltooi de timer om een training op te slaan.'
       let elapsed = 0, startedAt = null, interval = null;
 
       function eligible(index) {
@@ -624,7 +626,7 @@
       }
 
       function save() {
-        try { localStorage.setItem(storageKey, JSON.stringify({selected, remaining, allowEquipment})); } catch {}
+        try { localStorage.setItem(storageKey, JSON.stringify({selected, remaining, allowEquipment,activeMs,cycleMs,rounds,history})); } catch {}
       }
 
       function balanced(selection) {
@@ -675,7 +677,7 @@
       }
 
       function pause() {
-        if (startedAt !== null) elapsed = Math.min(count * cycleMs, elapsed + Date.now() - startedAt);
+        if (startedAt !== null) elapsed = Math.min(count * rounds * cycleMs, elapsed + Date.now() - startedAt);
         if (interval !== null) clearInterval(interval);
         startedAt = interval = null;
       }
@@ -685,7 +687,7 @@
         const key = prefix + '-core-v3';
         if (key === storageKey) return;
         storageKey = key;
-        pause();
+        pause();history=[];activeMs=40000;cycleMs=60000;rounds=1;recorded=false;
         elapsed = 0;
         selected = [];
         remaining = [];
@@ -695,6 +697,9 @@
           const previous = localStorage.getItem(prefix + '-core-v2');
           const saved = JSON.parse(current ?? previous ?? localStorage.getItem(prefix + '-core-v1'));
           allowEquipment = saved?.allowEquipment !== false;
+          if([20000,30000,40000,45000,60000].includes(saved?.activeMs)&&[10000,15000,20000,30000,60000].includes(saved.cycleMs-saved.activeMs)){activeMs=saved.activeMs;cycleMs=saved.cycleMs}
+          if([1,2,3,4].includes(saved?.rounds))rounds=saved.rounds
+          if(Array.isArray(saved?.history))history=saved.history.filter(x=>Array.isArray(x?.names))
           // v1: combineer beide armoefeningen; v2: verwijder overhead squat (53).
           const migrate = id => {
             if (current) return id;
@@ -714,11 +719,21 @@
       function update() {
         const panel = document.querySelector('#stride-core');
         if (!panel) { pause(); return; }
-        const maximum = count * cycleMs;
+        const maximum = count * rounds * cycleMs;
+        if(!elapsed&&startedAt===null)recorded=false
         const time = Math.min(maximum, elapsed + (startedAt === null ? 0 : Date.now() - startedAt));
         const finished = time === maximum;
-        if (finished) pause();
-        const index = Math.min(count - 1, Math.floor(time / cycleMs));
+        if (finished){
+          pause()
+          if(!recorded){
+            recorded=true
+            history.unshift({date:new Date().toISOString(),minutes:+(maximum/60000).toFixed(1),names:selected.map(i=>exercises[i].name)})
+            history=history.slice(0,100);save();panel.querySelector('#history23').innerHTML=logHtml()
+          }
+        }
+        const index = finished?count-1:Math.floor(time/cycleMs)%count;
+        panel.querySelector('#round23').textContent='Ronde '+Math.min(rounds,1+Math.floor(time/(count*cycleMs)))+' / '+rounds+' · '+(maximum/60000).toLocaleString('nl-NL',{maximumFractionDigits:1})+' min'
+        panel.querySelector('#timer23').disabled=startedAt!==null
         const offset = time % cycleMs;
         const active = offset < activeMs;
         const seconds = finished ? 0 : Math.ceil(((active ? activeMs : cycleMs) - offset) / 1000);
@@ -730,9 +745,9 @@
           panel.querySelectorAll('.splits i').forEach((el,i)=>el.className=finished||i<index?'ran':i===index?'running':'');
           panel.querySelector('[data-core-current]').textContent = finished ? 'Alle oefeningen afgerond' :
             active ? exercises[selected[index]].name :
-            index < count - 1 ? 'Hierna: ' + exercises[selected[index + 1]].name : 'Laatste rustpauze';
+            time<maximum-cycleMs+activeMs || index<count-1 ? 'Hierna: ' + exercises[selected[(index + 1)%count]].name : 'Laatste rustpauze';
         }
-        panel.querySelector('[data-core-time]').textContent = '00:' + String(seconds).padStart(2, '0');
+        panel.querySelector('[data-core-time]').textContent = String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
         panel.querySelector('[data-core-timer]').dataset.phase = finished ? 'done' : active ? 'active' : 'rest';
         panel.querySelector('[data-core-toggle]').textContent = startedAt !== null ? 'Pauzeren' :
           finished ? 'Opnieuw starten' : elapsed ? 'Verdergaan' : 'Start timer';
@@ -748,13 +763,15 @@
         load();
         view.innerHTML = `<div id="stride-core">
           <div class="row between"><h1>Core</h1><button type="button" class="small" data-core-guide aria-haspopup="dialog">Oefeningenuitleg</button></div>
-          <details class="card"><summary>Zo werkt de coretraining</summary><p>Elke ronde bevat acht oefeningen uit vijf spiergroepen. Je werkt 40 seconden en rust 20 seconden. Kies zonder materiaal voor een ronde zonder elastiek of gewicht. Via Oefeningenuitleg kun je een beweging vooraf bekijken.</p></details><div class="card core-timer" data-core-timer>
-            <div data-core-phase role="status"></div><div class="splits" aria-hidden="true">${selected.map(()=>`<i></i>`).join("")}</div>
+          <details class="card"><summary>Zo werkt de coretraining</summary><p>Elke ronde bevat acht oefeningen uit vijf spiergroepen. Standaard werk je 40 seconden en rust 20 seconden. Kies zonder materiaal voor een ronde zonder elastiek of gewicht. Via Oefeningenuitleg kun je een beweging vooraf bekijken.</p></details><div class="card core-timer" data-core-timer>
+            <small id="round23"></small><div data-core-phase role="status"></div><div class="splits" aria-hidden="true">${selected.map(()=>`<i></i>`).join("")}</div>
             <div class="core-time" data-core-time role="timer" aria-label="Resterende tijd"></div>
             <p data-core-current></p>
             <div class="row"><button class="primary" data-core-toggle>Start timer</button><button data-core-reset>Reset timer</button></div>
           </div>
           <div class="card">
+            <details><summary>Timer instellen</summary><fieldset id="timer23" class="row">${[['Werk',[20,30,40,45,60],activeMs/1000],['Rust',[10,15,20,30,60],(cycleMs-activeMs)/1000],['Rondes',[1,2,3,4],rounds]].map(([label,choices,value])=>`<label>${label}<select>${choices.map(n=>`<option value="${n}" ${n===value?'selected':''}>${n}${label==='Rondes'?'':' sec'}</option>`).join('')}</select></label>`).join('')}</fieldset><small>Wijzigen zet de timer terug naar het begin.</small></details>
+            <details><summary>Corelogboek op dit apparaat</summary><div id="history23">${logHtml()}</div></details>
             <div class="row between"><h2>Jouw 8 oefeningen</h2><button data-core-draw>Nieuwe oefeningen</button></div>
             <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap;margin-block:8px">
               <button type="button" class="small" role="switch" aria-checked="${allowEquipment}" aria-describedby="core-equipment-mode" data-core-equipment style="display:inline-flex;align-items:center;gap:8px">
@@ -765,11 +782,19 @@
               </button>
               <small id="core-equipment-mode">${allowEquipment ? 'Lichaamsgewicht en attributen' : 'Alleen lichaamsgewicht'}</small>
             </div>
-            <p>Eén of twee oefeningen per beschikbare groep. Per oefening 40 seconden actief, gevolgd door 20 seconden rust.</p>
-            <ol class="core-list">${selected.map(i => `<li data-core-exercise><strong>${esc(exercises[i].name)}</strong><small>${esc(exercises[i].group)}</small></li>`).join('')}</ol>
+            <p>Eén of twee oefeningen per beschikbare groep. Kies Uitleg om de beweging te bekijken.</p>
+            <ol class="core-list">${selected.map(i => `<li data-core-exercise><strong>${esc(exercises[i].name)}</strong><small>${esc(exercises[i].group)}</small><button class="small" data-explain23="${i}">Uitleg</button></li>`).join('')}</ol>
           </div>
         </div>`;
         guide.mount(view, selected);
+        view.querySelector('#timer23').onchange=e=>{
+          const [a,r,n]=[...e.currentTarget.querySelectorAll('select')].map(x=>Number(x.value))
+          activeMs=a*1000;cycleMs=(a+r)*1000;rounds=n;elapsed=0;save();update()
+        }
+        for(const b of view.querySelectorAll('[data-explain23]'))b.onclick=()=>{
+          pause();update();view.querySelector('[data-core-guide]').click()
+          document.querySelector('[data-guide-result="'+b.dataset.explain23+'"]')?.click()
+        }
         view.querySelector('[data-core-equipment]').onclick = () => {
           allowEquipment = !allowEquipment;
           remaining = [];
@@ -781,7 +806,7 @@
         view.querySelector('[data-core-toggle]').onclick = () => {
           if (startedAt !== null) pause();
           else {
-            if (elapsed >= count * cycleMs) elapsed = 0;
+            if (elapsed >= count * rounds * cycleMs){elapsed=0;recorded=false}
             startedAt = Date.now();
             interval = setInterval(update, 100);
           }

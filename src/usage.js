@@ -284,7 +284,7 @@ window.strideUsage = (() => {
     }
   }
   async function accountChanged(user, nextClient, start) {
-    const current = ++generation;
+    overview.querySelector('.health23')?.remove();const current = ++generation;
     client = nextClient;
     visit = user ? crypto.randomUUID() : null;
     sendVisit();
@@ -318,7 +318,7 @@ window.strideUsage = (() => {
      for(const day of v.days){const row=document.createElement('div');row.className='bar23';row.innerHTML='<span></span><progress></progress><b></b>';row.firstChild.textContent=day.date.slice(5);row.lastChild.textContent=day.active;row.children[1].max=Math.max(1,v.accounts);row.children[1].value=day.active;graph.append(row)}
      addNode(panel,'h3','Foutmeldingen · 30 dagen')
      addNode(panel,'p',h?.data?Object.entries({sync:'Synchronisatie',team:'Team',app:'App',storage:'Opslag',import:'Import'}).map(([k,label])=>label+' '+Number(h.data[k]||0)).join(' · '):'Niet beschikbaar')
-     addNode(panel,'p','Privacy · Fouttellers bevatten alleen dag, categorie en aantal. Gebruik en migratie sluiten beheerders en demoaccounts uit.')
+     addNode(panel,'p','Privacy · Fouttellers bevatten alleen dag, categorie en aantal. De bovenstaande activiteits- en migratiecijfers sluiten beheerders en demoaccounts uit. Het accountoverzicht bevat e-mail, rol, koppelingen, app-openingen en functiegebruik.')
      overview.prepend(panel)
     })
     body.replaceChildren();

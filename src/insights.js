@@ -4,13 +4,17 @@ window.strideInsights=({esc,dayObj,dateKey,shift,fmtDate,today,parseTime})=>{
    try{let d=JSON.parse(localStorage.getItem(draftKey(key,t)));return d?.version===JSON.stringify([t.sets,t.strength,t.log])?d:null}catch{return null}
  }
  function editor(form,key,t){
+   const mood=form.querySelector('.mood')
+   const outcome=form.querySelector('#outcome23')
+   const adjust=()=>{for(const r of mood.querySelectorAll('input'))r.required=outcome.value!=='Overgeslagen'}
+   outcome.onchange=adjust;form.onreset=()=>queueMicrotask(adjust)
    const fields=[...form.querySelectorAll('input,textarea,select')],saved=draft(key,t)
    const status=document.createElement('p'); status.role='status'; form.querySelector('h2').after(status)
    if(saved&&saved.entries.length===fields.length){
     fields.forEach((f,i)=>{if(f.type==='radio'||f.type==='checkbox')f.checked=saved.entries[i];else f.value=saved.entries[i]})
     status.textContent='Concept hersteld op dit apparaat.'
    }
-   form.oninput=()=>{
+   adjust();form.oninput=()=>{
     try{
       localStorage.setItem(draftKey(key,t),JSON.stringify({version:JSON.stringify([t.sets,t.strength,t.log]),entries:fields.map(f=>['radio','checkbox'].includes(f.type)?f.checked:f.value)}))
       status.textContent='Concept opgeslagen op dit apparaat.'
@@ -20,7 +24,7 @@ window.strideInsights=({esc,dayObj,dateKey,shift,fmtDate,today,parseTime})=>{
    clear.onclick=()=>{if(confirm('Concept wissen en terug naar de opgeslagen evaluatie?')){localStorage.removeItem(draftKey(key,t));form.reset();status.textContent='Concept gewist.'}}
    status.after(clear)
  }
- function state(key,t){return draft(key,t)?'Concept':t.log?'Geëvalueerd':t.date<today()?'Nog evalueren':t.date===today()?'Vandaag':'Gepland'}
+ function state(key,t){return draft(key,t)?'Concept':t.log?(['Aangepast','Overgeslagen'].includes(t.log.outcome)?t.log.outcome:'Afgerond'):t.date<today()?'Nog evalueren':'Gepland'}
  function month(sel,all){
    const first=sel.slice(0,8)+'01',d=dayObj(first),offset=(d.getDay()+6)%7
    d.setMonth(d.getMonth()+1);const next=dateKey(d)
@@ -48,12 +52,28 @@ window.strideInsights=({esc,dayObj,dateKey,shift,fmtDate,today,parseTime})=>{
    const n=x=>x.toFixed(2).replace('.',',')
    let delta=''
    if(goals.every(Number.isFinite)){
-    const diff=avg-Math.max(Math.min(...goals),Math.min(...goals,avg)===avg?avg:Math.min(Math.max(...goals),avg))
+    const diff=avg-Math.max(Math.min(...goals),Math.min(Math.max(...goals),avg))
     delta=Math.abs(diff)<.005?' · binnen doel':' · '+n(Math.abs(diff))+' s '+(diff>0?'langzamer':'sneller')
    }
    return `<small>Gemiddeld ${n(avg)} s · ${times.length} gemeten${delta}</small>`
  }
- return {month,editor,state,stats,split,draftKey}
+ function chart(points,unit){
+  if(!points.length)return ''
+  const max=Math.max(...points.map(x=>x[1]),1)
+  return points.map(([d,v])=>`<div class="bar23"><span>${esc(fmtDate(d,{day:'numeric',month:'short'}))}</span><progress max="${max}" value="${v}"></progress><b>${v.toLocaleString('nl-NL',{maximumFractionDigits:2})} ${unit}</b></div>`).join('')
+ }
+ function performances(rows){
+  const per=new Map()
+  for(const t of rows)for(const [i,s] of t.sets.entries()){
+    if(s.kind==='minutes'||t.log.outcome==='Overgeslagen')continue
+    const a=(t.log.times?.[i]||[]).map(parseTime).filter(Number.isFinite)
+    if(!a.length)continue
+    if(!per.has(s.distance))per.set(s.distance,[])
+    per.get(s.distance).push([t.date,Math.min(...a)])
+  }
+  return !per.size?'':`<details class="card"><summary>Beste tijd per serie · laatste tien per afstand</summary>${[...per].map(([d,p])=>`<details><summary>${esc(d)} m</summary>${chart(p.slice(0,10).reverse(),'s')}</details>`).join('')}</details>`
+ }
+ return {month,editor,state,stats,split,draftKey,chart,performances}
 }
 window.strideMerge=(original,local,cloud)=>{
  const eq=(x,y)=>JSON.stringify(x)===JSON.stringify(y)

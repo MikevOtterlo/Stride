@@ -383,3 +383,25 @@ body #accountBar .accountActions button{min-height:34px}
 [data-pace-col="100%"]{border:2px solid #ff985d!important;font-weight:750}
 :focus-visible{outline:3px solid #ffb389;outline-offset:3px}
 @media(max-width:700px){button:not(.day){min-height:44px}.compact-training .row{gap:8px;flex-wrap:wrap}.compact-training,.team-feedback,.card{overflow-wrap:anywhere;min-width:0}.days23{gap:2px}.days23 button{font-size:14px!important;padding:3px 0!important}.row>label{min-width:0;max-width:100%}}
+.feed23 button{display:block;width:100%;margin-bottom:8px;text-align:left;overflow-wrap:anywhere}
+.next23{display:block;margin:12px 0;background:#17191ded!important;color:#fff!important;white-space:normal;text-align:left;max-width:100%;line-height:1.5;overflow-wrap:anywhere}
+#timer23{border:none;min-width:0;padding:0;gap:12px}
+#timer23 label{flex:1 1 74px}
+.core-list li button{justify-self:start}
+summary{cursor:pointer}
+details.help-details>summary::before,.fold>summary::before,.month23~details>summary::before{content:"ⓘ ";color:#d1d2d7}
+button:not(.day){line-height:1.35}
+@media(max-width:700px){
+#view .pace23,#view .pace23 table,#view .pace23 tbody{display:block;width:100%;min-width:0;overflow:visible}
+#view .pace23 tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:12px;border:1px solid #494950;border-radius:15px;margin-block:12px;background:#1a1b1e}
+#view .pace23 td,#view .pace23 th{display:block;position:static;width:auto;min-width:0;padding:3px;white-space:normal;border:none;background:transparent}
+#view .pace23 input{width:100%;min-width:0;font-size:16px}
+#view .pace23 td:before{display:block;content:attr(data-unit);font-size:13px;font-weight:650;margin-bottom:4px}
+#view .pace23 td:first-child:before{content:"Afstand (m)"}
+#view .pace23 td:last-child button:after{content:" Rij wissen"}
+#view .pace23 thead{display:block;width:100%;overflow:auto}
+#view .pace23 thead tr{display:flex;width:max-content;align-items:center;padding:5px}
+#view .pace23 th:first-child,#view .pace23 th:last-child{display:none}
+#view .pace23 th{white-space:nowrap}
+#view[data-screen=pace] .scroll-hint{display:none}
+}

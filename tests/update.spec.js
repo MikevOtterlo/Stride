@@ -16,7 +16,7 @@ test('oude serviceworker vernieuwt cache, behoudt opslag en opent offline',async
  await expect.poll(()=>page.evaluate(()=>caches.keys())).toContain('stride-two-2.2.11')
  current=true
  await page.evaluate(async()=>{const r=await navigator.serviceWorker.ready;await r.update()})
- await expect.poll(()=>page.evaluate(()=>caches.keys())).toEqual(['stride-two-2.3.0'])
+ await expect.poll(()=>page.evaluate(()=>caches.keys())).toEqual(['stride-two-2.3.1'])
  await context.setOffline(true);await page.reload({waitUntil:'domcontentloaded'})
  await expect(page.locator('.month23')).toBeVisible()
  expect(await page.evaluate(()=>localStorage.getItem('test-preserve'))).toBe('ok')

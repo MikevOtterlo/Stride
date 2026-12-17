@@ -214,7 +214,7 @@ window.createStrideTeam = function createTeam(A) {
         const entries = [];
         for (let i = 0; i < linked.length; i += 6) {
           const batch = await Promise.all(linked.slice(i, i + 6).map(async row => {
-            if (coach.favorite_feedback && !favIds.has(row.athlete_id)) return [row.athlete_id, null];
+            if (coach.favorite_feedback && !favIds.has(row.athlete_id)&&row.athlete_id!==selected) return [row.athlete_id, null];
             const result = await db.rpc('stride_team_feedback', {p_athlete: row.athlete_id});
             return [row.athlete_id, result.error ? null : result.data.map(item => item.training)];
           }));
@@ -352,14 +352,16 @@ window.createStrideTeam = function createTeam(A) {
   }
 
   function groupDashboard() {
+    const feed=roster.filter(x=>!(coach.favorite_feedback||favTab)||favIds.has(x.athlete_id)).flatMap(x=>recent(x.athlete_id,'recent').map(t=>({x,t}))).sort((a,b)=>b.t.date.localeCompare(a.t.date))
     const members = roster.filter(row => favIds.has(row.athlete_id));
     const evaluations = members.flatMap(row => recent(row.athlete_id,'recent'));
     return `<div class="card"><div class="row"><button data-fav-tab="all" aria-pressed="${!favTab}">Alle atleten</button><button data-fav-tab="favorites" aria-pressed="${favTab}">★ ${esc(coach.group_name || 'Favorieten')}</button></div>
       ${!coach.group_name ? '<button data-name-favorites>Geef je favorietengroep een naam</button>' : ''}
-      <label>Feedback ontvangen van<select id="stride-feedback-scope"><option value="all">Alle atleten</option><option value="favorites" ${coach.favorite_feedback?'selected':''}>Alleen favorieten</option></select></label>
+      <label>Feedback ontvangen van<select id="stride-feedback-scope"><option value="all">Alle atleten</option><option value="favorites" ${coach.favorite_feedback?'selected':''}>Alleen favorieten</option></select></label><small>Het filter geldt voor het groepsoverzicht. Per atleet kun je alle evaluaties openen.</small>
       ${favTab ? `<h2>${esc(coach.group_name || 'Favorieten')}</h2><p><strong>${members.length}</strong> favorieten · <strong>${evaluations.length}</strong> beschikbare evaluaties in de afgelopen ${period} dagen</p>` : ''}
       <div class="row between"><h2>Groepsoverzicht</h2>
       <label>Periode evaluaties<select id="stride-dashboard-period">${[7,28,90].map(n => `<option value="${n}" ${n===period?'selected':''}>Afgelopen ${n} dagen</option>`).join('')}</select></label></div>
+      <details class="feed23"><summary>Recente evaluaties · ${feed.length}</summary>${feed.map(({x,t})=>`<button data-review23="${esc(x.athlete_id)}" data-session23="${esc(t.id)}"><strong>${esc(x.athlete_name)}</strong> · ${esc(fmtDate(t.date,{day:'numeric',month:'short'}))}<br>${esc(t.name)} · ${esc(t.log?.outcome||'Afgerond')} · ${esc(t.log?.feeling)}</button>`).join('')||'Geen evaluaties in deze periode.'}</details>
       <details><summary>Atleten vergelijken · evaluaties in ${period} dagen</summary>${roster.filter(x=>(!favTab||favIds.has(x.athlete_id))&&athleteLogs.get(x.athlete_id)).map(x=>{const n=recent(x.athlete_id,'recent').length;return `<div class="bar23"><span>${esc(x.athlete_name)}</span><progress value="${n}" max="${Math.max(period,n)}"></progress>${n}</div>`}).join('')}</details><label>Zoek op naam<input type="search" id="stride-athlete-search" value="${esc(athleteQuery)}" placeholder="Voor- of achternaam"></label>
       <div id="stride-athlete-results">${athleteResults()}</div></div>`;
   }
@@ -404,7 +406,7 @@ window.createStrideTeam = function createTeam(A) {
   }
 
   function feedbackMarkup() {
-    if (coach?.favorite_feedback && !favIds.has(selected)) return '<p>Feedback staat ingesteld op alleen favorieten.</p>';
+    
     if (!athleteLogs.get(selected)) return pending ? '<p>Evaluaties laden…</p>' : '<p>Gegevens niet beschikbaar. Ververs om opnieuw te proberen.</p>';
     const feedback = recent(selected, athleteScope);
     return feedback.length ? `<p><strong>${feedback.length}</strong> ${feedback.length === 1 ? "geëvalueerde training" : "geëvalueerde trainingen"}${athleteScope === 'today' ? ' vandaag' : ''}</p>` + feedback.map(training => {
@@ -428,7 +430,7 @@ window.createStrideTeam = function createTeam(A) {
         return `<li><strong>${esc(row.exercise)}</strong> · ${esc(row.sets)} × ${esc(row.reps)} · ${esc(load)}${row.note ? ` <div>${esc(row.note)}</div>` : ''}</li>`;
       }).join('') + strength.map((item, i) => log.strength?.[i] ? `<li><strong>${esc(item?.name)}</strong> · ${esc(log.strength[i])}</li>` : '').join('');
       return `<details class="team-feedback" data-feedback-id="${esc(training.id)}">
-        <summary>${esc(training.name)} · ${esc(date)}${training.start ? ' · '+esc(training.start) : ''} · ${esc(log.feeling)}</summary>
+        <summary>${esc(training.name)} · ${esc(date)}${training.start ? ' · '+esc(training.start) : ''} · ${esc(log.outcome||'Afgerond')} · ${esc(log.feeling)}</summary>
         <button data-reply23="${esc(training.id)}">Reageren</button>${log.comment ? `<p class="team-notes">${esc(log.comment)}</p>` : ''}
         ${run ? `<h3>Afstanden en tijden</h3><ul>${run}</ul>` : ''}
         ${lifting ? `<h3>Kracht</h3><ul>${lifting}</ul>` : ''}
@@ -650,6 +652,12 @@ window.createStrideTeam = function createTeam(A) {
   document.addEventListener('click', event => {
     const target = event.target.closest('button');
     if (!target) return;
+    if(target.dataset.review23){
+      athleteScope='all';dashboardPage='logs';selectAthlete(target.dataset.review23)
+      const row=[...document.querySelectorAll('[data-feedback-id]')].find(x=>x.dataset.feedbackId===target.dataset.session23)
+      if(row){row.open=true;row.querySelector('summary').focus()}
+      return
+    }
     if (target.dataset.athSection) {
       switchDashboard(target.dataset.athSection);
       return;

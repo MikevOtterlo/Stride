@@ -607,3 +607,91 @@ test('gerichte publicatie, ontvangst en wijziging',async({page})=>{
  await page.locator('#edit23 button').click()
  await expect.poll(()=>changes[0]?.start).toBe('17:30')
 })
+
+test('instelbare coretraining, oefeningenuitleg en historie',async({page})=>{
+ await setup(page,()=>({data:null}),null,'/',true)
+ await page.locator('[data-tab=core]:visible').first().click()
+ const name=await page.locator('[data-core-exercise] strong').nth(3).textContent()
+ await page.locator('[data-explain23]').nth(3).click()
+ await expect(page.locator('[data-guide-name]')).toContainText(name)
+ await page.locator('[data-guide-close]').click()
+ await page.getByText('Timer instellen',{exact:true}).click()
+ const options=page.locator('#timer23 select')
+ await options.nth(0).selectOption('20')
+ await options.nth(1).selectOption('10')
+ await options.nth(2).selectOption('2')
+ await expect(page.locator('#round23')).toContainText('8 min')
+ await page.locator('[data-core-toggle]').click()
+ await page.clock.fastForward(240000)
+ await expect(page.locator('#round23')).toContainText('2 / 2')
+ await page.clock.fastForward(240000)
+ await expect(page.locator('#history23')).toContainText(name)
+ await page.reload()
+ await page.locator('[data-tab=core]:visible').first().click()
+ await expect(page.locator('#history23')).toContainText(name)
+})
+
+test('status overslaan en mobiele PR-kaarten',async({page})=>{
+ await page.setViewportSize({width:320,height:820})
+ await setup(page,()=>({data:null}),null)
+ await page.locator('#newTop').click()
+ await page.locator('#tname').fill('Mijn sessie')
+ await page.locator('#trainingForm button[type=submit]').click()
+ await page.locator('[data-log]').first().click()
+ await page.locator('#outcome23').selectOption({label:'Overgeslagen'})
+ await page.locator('#logForm [type=submit]').click()
+ await expect(page.locator('.status23')).toHaveText('Overgeslagen')
+ await page.locator('[data-tab=log]:visible').first().click()
+ await page.locator('#byStatus').selectOption({label:'Afgerond'})
+ await expect(page.locator('[data-logentry]')).toBeHidden()
+ await page.locator('[data-tab=pace]:visible').first().click()
+ await page.locator('[data-blank-paces]').click()
+ await expect(page.locator('.pace23 tbody tr').first()).toHaveCSS('display','grid')
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+ const input=page.locator('[data-pace-col="100%"]').first()
+ await input.fill('1:02,5')
+ await input.press('Tab')
+ expect((await input.inputValue()).replace(',','.')).toBe('62.5')
+})
+
+test('favorieten beperken het overzicht, individuele feedback blijft beschikbaar',async({page})=>{
+ const db=mockBackend(),sent=[]
+ db('coach','stride_enable_coach','rpc',{p_name:'Trainer',p_confirm:true})
+ const profile=db('coach','stride_coaches','read').data
+ profile.favorite_feedback=true;profile.group_name='Kopgroep'
+ for(const id of ['Sam','Kim']){
+  db(id,'stride_join_coach','rpc',{p_name:id,p_code:profile.pairing_code})
+  db(id,'stride_save_snapshot','rpc',{p_snapshot:{trainings:[{id,name:'Sprint '+id,date:'2027-01-05',start:'10:00',sets:[],log:{feeling:'Goed',times:[]}}]}})
+ }
+ await setup(page,(k,t,a,b)=>{
+   if(t==='stride_fav_info')return {data:{ids:['Kim']}}
+   if(t==='stride_actions23'&&b.op==='reply'){sent.push(b.payload);return {data:true}}
+   return db(k,t,a,b)
+ },'coach','/?trainer=1')
+ await expect(page.locator('[data-favorite]').first()).toHaveAttribute('data-favorite','Kim')
+ await page.locator('.feed23 summary').click()
+ await expect(page.locator('[data-review23]')).toHaveCount(1)
+ await page.locator('[data-dashboard-athlete=Sam]').click()
+ await page.locator('#ath-section-logs').click()
+ await page.locator('[data-feedback-id=Sam] summary').click()
+ page.once('dialog',d=>d.accept('Mooi ritme'))
+ await page.locator('[data-reply23=Sam]').click()
+ await expect.poll(()=>sent).toEqual([{athlete:'Sam',training:'Sam',message:'Mooi ritme'}])
+})
+
+test('herstel na bevestiging en afgeschermde trainerreactie in logboek',async({page})=>{
+ const db=mockBackend()
+ const snapshot={paces:{cols:[],rows:[]},trainings:[{id:'one',date:'2027-01-05',start:'17:00',duration:60,name:'Herstelde training',type:'Baan',sets:[],log:{feeling:'Goed',times:[]}}]}
+ const rpc={stride_restore_points:[{revision:5,saved_at:new Date().toISOString()}],stride_restore_snapshot:snapshot,stride_actions23:{one:'Doorzetten <script>'}}
+ await setup(page,(k,t,a,b)=>t in rpc?{data:rpc[t]}:db(k,t,a,b),'runner')
+ await page.locator('[data-account-open]').click()
+ await page.locator('[data-restore23]').click()
+ page.once('dialog',d=>d.accept())
+ await page.locator('[data-point23]').click()
+ await expect.poll(()=>db('runner','stride_user_data','read').data?.snapshot.trainings[0]?.name).toBe('Herstelde training')
+ await page.keyboard.press('Escape')
+ await page.locator('[data-tab=log]:visible').first().click()
+ await expect(page.locator('.reply23')).toContainText('Doorzetten <script>')
+ await expect(page.locator('.reply23 script')).toHaveCount(0)
+})
+
