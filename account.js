@@ -59,7 +59,7 @@ window.createStrideAccount=function(A){
       block(false);ui(remote?'Synchronisatieconflict — open Mijn account.':undefined);
       if(!remote)void sync(true);
     }catch(e){if(generation!==epoch)return;block(false);ui(A.valid(cached)?'Offline of cloud niet bereikbaar. Lokale accountkopie actief.':'Cloud niet bereikbaar. Er worden geen bestaande cloudgegevens overschreven.');}
-    finally{if(generation===epoch)A.accountChanged?.(user,client)}
+    finally{if(generation===epoch){A.accountChanged?.(user,client);if(user)void checkUpgrade?.()}}
   }
   async function sync(force=false){
     if(!user||loading||busy||remote||!client)return;
@@ -209,6 +209,86 @@ window.createStrideAccount=function(A){
     }catch(err){message('Niet gelukt: '+(err?.message||'Controleer je internetverbinding en gegevens.'))}
     finally{form.elements.password.value='';button.disabled=false}
   });
+  // A visit is one page load, history restoration or standalone app foregrounding.
+  function installUpgradeNotice(){
+    const next='https://stride-2-0.vercel.app/';
+    const pop=document.createElement('dialog');
+    pop.id='upgradeStride';pop.setAttribute('aria-labelledby','upgradeTitle');
+    pop.innerHTML=`<style>
+    #upgradeStride{box-sizing:border-box;width:min(440px,calc(100vw - 28px));max-width:100%;max-height:90dvh;overflow:auto;background:#141517;color:#fafafa;border:1px solid #343539;border-radius:18px;padding:clamp(18px,5vw,28px);margin:auto;text-align:left;box-shadow:0 20px 70px #0005;font:15px/1.45 system-ui,sans-serif}
+    #upgradeStride::backdrop{background:#050608bb;backdrop-filter:blur(4px)}
+    #upgradeStride .up-logo{color:white;font-weight:950;letter-spacing:-.05em;font-style:italic;font-size:21px;display:flex;align-items:center;gap:8px}
+    #upgradeStride .up-logo i{width:26px;height:17px;background:repeating-linear-gradient(90deg,#ff7435 0 6px,transparent 6px 10px);transform:skew(-24deg);margin-left:4px}
+    #upgradeStride .up-logo span{color:#ff864c;font-size:16px}
+    #upgradeStride h2{color:white;margin:20px 0 10px;font-size:clamp(23px,6vw,29px);line-height:1.12;letter-spacing:-.04em}
+    #upgradeStride ol{padding:0 0 0 21px;margin:18px 0}
+    #upgradeStride li{margin:10px 0;padding-left:4px}
+    #upgradeStride li::marker{font-weight:bold;color:#ff884b}
+    #upgradeStride p{font-size:13px;color:#c3c4c9;margin:10px 0 16px}
+    #upgradeStride button{display:block;width:100%;padding:12px 6px;font-size:15px;font-weight:650;min-height:45px;border:0;border-radius:9px;color:#eee;background:#292b30}
+    #upgradeStride button:first-of-type{background:#ff7435;color:#140e0b;margin-bottom:8px}
+    #upgradeStride button:focus-visible{outline:2px solid white;outline-offset:2px}
+    </style>
+    <div class="up-logo"><i></i>STRIDE <span>2.0</span></div>
+    <h2 id="upgradeTitle">Stap over naar Stride 2.0</h2>
+    <ol><li>Kies <b>Nu doen</b> om de nieuwe app te openen.</li>
+    <li data-step></li><li>Controleer je planning en zet Stride 2.0 op je beginscherm of in je favorieten. Open voortaan die versie.</li></ol>
+    <p data-warning></p>
+    <button type="button" data-open>Nu doen</button>
+    <button type="button" data-later>Herinner me later</button>`;
+    document.body.append(pop);
+    let pass=0,waiting=false,shownFor=null,hiddenAt=0;
+    const cacheKey=id=>'stride-upgraded-v2-'+id;
+    const current=()=>user?.id||'guest';
+    async function completed(id){
+      if(id==='guest'||!client)return false;
+      try{if(localStorage.getItem(cacheKey(id))==='1')return true}catch{}
+      const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),4500);
+      try{
+        const {data:code,error}=await client.rpc('stride_my_upgrade_key').abortSignal(controller.signal);
+        if(error||!code||id!==current())return false;
+        const response=await fetch('https://njezcozzzewaxkiqnxkv.supabase.co/rest/v1/rpc/stride_upgrade_complete',{
+          method:'POST',headers:{apikey:'sb_publishable_6qGLjqEqyMLexq_MK30g2Q_E33Lfj0N','Content-Type':'application/json'},
+          credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,body:JSON.stringify({p_lookup:code})
+        });
+        if(!response.ok||await response.json()!==true)return false;
+        try{localStorage.setItem(cacheKey(id),'1')}catch{}
+        return true;
+      }catch{return false}finally{clearTimeout(timeout)}
+    }
+    function display(){
+      if(!waiting||document.hidden||pop.open||loading||recovery||document.querySelector('dialog[open]'))return;
+      waiting=false;
+      pop.querySelector('[data-step]').textContent=user?'Kies Inloggen en gebruik hetzelfde Google-account of hetzelfde e-mailadres en wachtwoord als hier.':'Kies Inloggen. Gebruik je bestaande account of kies Account maken als je alleen als gast hebt getraind.';
+      pop.querySelector('[data-warning]').textContent=!user?'Gastgegevens blijven op dit apparaat. Maak vóór de overstap een back-up via Instellingen en importeer die in een lege Stride 2.0-planning.': 'Op 17 december zijn de toen bestaande accounts eenmalig overgezet. Latere wijzigingen en lokale gegevens gaan niet automatisch mee. Controleer die voordat je de oude app verwijdert.';
+      pop.showModal();
+    }
+    async function check(force=false){
+      const id=current();
+      if(!force&&shownFor===id)return;
+      if(shownFor!==id&&pop.open)pop.close();
+      shownFor=id;waiting=false;
+      const run=++pass;
+      if(await completed(id)||pass!==run||id!==current())return;
+      waiting=true;display();
+    }
+    pop.querySelector('[data-later]').onclick=()=>pop.close();
+    pop.querySelector('[data-open]').onclick=()=>{
+      pop.close();
+      const url=next+(A.trainerMode?.()?'?trainer=1':'');
+      window.open(url,'_blank','noopener,noreferrer');
+    };
+    document.addEventListener('close',()=>setTimeout(display,0),true);
+    window.addEventListener('pageshow',e=>{if(e.persisted)void check(true)});
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){hiddenAt=Date.now();return}
+      if(hiddenAt&&(navigator.standalone||matchMedia('(display-mode: standalone)').matches)&&!pop.open&&!document.querySelector('dialog[open]'))void check(true);
+      else display();
+      hiddenAt=0;
+    });
+    return check;
+  }
+  let checkUpgrade;
   async function start(){
     block(true);ui('Accountstatus controleren…');
     try{
@@ -226,6 +306,7 @@ window.createStrideAccount=function(A){
       }
     }
     catch{block(false);ui('Accountservice niet bereikbaar. Gastmodus beschikbaar.')}
+    checkUpgrade=installUpgradeNotice();void checkUpgrade();
     setInterval(()=>{if(document.visibilityState==='visible')void sync()},20000);
     window.addEventListener('online',()=>void sync());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void sync()});
   }
