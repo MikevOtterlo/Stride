@@ -307,6 +307,20 @@ window.strideUsage = (() => {
   }
   async function report() {
     const current = generation, sequence = ++request;
+    overview.querySelector('.health23')?.remove()
+    Promise.all([client.rpc('stride_admin_overview_v3'),client.rpc('stride_actions23',{op:'health'})]).then(([r,h])=>{
+     if(generation!==current||sequence!==request||!r?.data)return
+     const panel=document.createElement('section');panel.className='health23 card'
+     const v=r.data;addNode(panel,'h2','Gebruik en migratie')
+     addNode(panel,'p','Actief vandaag / 7 / 30 dagen · '+[v.active1,v.active7,v.active30].join(' / ')+' · Nieuw in 30 dagen '+v.new30)
+     addNode(panel,'p','Overgestapt '+v.migration.complete+' van '+v.migration.total+' · Nog te gaan '+(v.migration.total-v.migration.complete))
+     const graph=addNode(panel,'details','');addNode(graph,'summary','Dagelijkse activiteit · 30 dagen')
+     for(const day of v.days){const row=document.createElement('div');row.className='bar23';row.innerHTML='<span></span><progress></progress><b></b>';row.firstChild.textContent=day.date.slice(5);row.lastChild.textContent=day.active;row.children[1].max=Math.max(1,v.accounts);row.children[1].value=day.active;graph.append(row)}
+     addNode(panel,'h3','Foutmeldingen · 30 dagen')
+     addNode(panel,'p',h?.data?Object.entries({sync:'Synchronisatie',team:'Team',app:'App',storage:'Opslag',import:'Import'}).map(([k,label])=>label+' '+Number(h.data[k]||0)).join(' · '):'Niet beschikbaar')
+     addNode(panel,'p','Privacy · Fouttellers bevatten alleen dag, categorie en aantal. Gebruik en migratie sluiten beheerders en demoaccounts uit.')
+     overview.prepend(panel)
+    })
     body.replaceChildren();
     status.textContent = 'Gegevens laden…';
     const args = {days:Number(period.value),account_group:group};

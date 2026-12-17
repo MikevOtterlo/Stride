@@ -1,0 +1,1 @@
+module.exports={workers:2,timeout:25000,expect:{timeout:4500},use:{actionTimeout:5500,baseURL:'http://127.0.0.1:8123',timezoneId:'Europe/Amsterdam'},webServer:{command:'python3 -m http.server 8123 --bind 127.0.0.1 --directory src',port:8123}}

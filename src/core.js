@@ -748,7 +748,7 @@
         load();
         view.innerHTML = `<div id="stride-core">
           <div class="row between"><h1>Core</h1><button type="button" class="small" data-core-guide aria-haspopup="dialog">Oefeningenuitleg</button></div>
-          <div class="card core-timer" data-core-timer>
+          <details class="card"><summary>Zo werkt de coretraining</summary><p>Elke ronde bevat acht oefeningen uit vijf spiergroepen. Je werkt 40 seconden en rust 20 seconden. Kies zonder materiaal voor een ronde zonder elastiek of gewicht. Via Oefeningenuitleg kun je een beweging vooraf bekijken.</p></details><div class="card core-timer" data-core-timer>
             <div data-core-phase role="status"></div><div class="splits" aria-hidden="true">${selected.map(()=>`<i></i>`).join("")}</div>
             <div class="core-time" data-core-time role="timer" aria-label="Resterende tijd"></div>
             <p data-core-current></p>

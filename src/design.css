@@ -366,3 +366,20 @@ body #accountBar .accountActions button{min-height:34px}
 #stride-athlete-dashboard .stride-training-filter button{padding:7px clamp(6px,2.4cqw,13px);font-size:clamp(11px,4cqw,14px);min-height:38px}
 #stride-athlete-dashboard .stride-training-filter button[aria-pressed=true]{color:#ff915d;background:#372019;border-color:#da6129}
 @container(max-width:244px){#stride-athlete-dashboard .athlete-sections{grid-template-columns:1fr}}
+.month23{margin-top:16px;border-top:1px solid #494950;padding-top:12px}
+.month23 summary,.card summary,.team-feedback summary{cursor:pointer;line-height:1.55;padding:9px 0;font-weight:650}
+.days23{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;margin:14px 0}
+.days23 button{padding:5px 0;min-width:0;border-radius:10px;font-size:15px;min-height:50px}
+.days23 small{display:block;font-size:12px}
+.days23 .has-work,.reply23{background:#462c20;color:#ffd2b8;border-left:3px solid #ff8545}
+.days23 [aria-pressed=true]{background:#ff874d;color:#18181a}
+.status23{font-size:14px;color:#ffab7b}
+.reply23{padding:12px;border-radius:6px;white-space:pre-line}
+.bar23{display:grid;grid-template-columns:minmax(62px,1fr) 2fr auto;align-items:center;gap:12px;margin:12px 0;overflow-wrap:anywhere}
+.bar23 progress{width:100%;accent-color:#ff8240}
+[data-logentry][hidden]{display:none!important}
+#choose23 input{width:auto}
+#choose23 label{display:flex;gap:12px;align-items:center}
+[data-pace-col="100%"]{border:2px solid #ff985d!important;font-weight:750}
+:focus-visible{outline:3px solid #ffb389;outline-offset:3px}
+@media(max-width:700px){button:not(.day){min-height:44px}.compact-training .row{gap:8px;flex-wrap:wrap}.compact-training,.team-feedback,.card{overflow-wrap:anywhere;min-width:0}.days23{gap:2px}.days23 button{font-size:14px!important;padding:3px 0!important}.row>label{min-width:0;max-width:100%}}

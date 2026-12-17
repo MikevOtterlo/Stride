@@ -22,7 +22,7 @@ window.createStrideAccount=function(A){
   function status(msg){box.querySelector('[data-account-status]').textContent=msg}
   function ui(msg){box.querySelector('[data-account-label]').textContent=user?user.email||'Mijn account':'Gast';box.querySelector('[data-account-open]').textContent=user?'Mijn account':'Inloggen';box.querySelector('[data-account-sync]').hidden=!user;status(msg||(!user?'Alleen op dit apparaat':dirty()?'Nog niet gesynchroniseerd.':'Gesynchroniseerd')); }
   function block(v){loading=v;document.querySelector('main').inert=v;document.getElementById('newTop').disabled=v;box.querySelector('[data-account-open]').disabled=v;box.querySelector('[data-account-sync]').disabled=v}
-  function saveLocal(){try{localStorage.setItem(key(),JSON.stringify(A.get()));meta()}catch{status('Lokale opslag vol of niet beschikbaar. Exporteer een back-up.');}}
+  function saveLocal(){try{localStorage.setItem(key(),JSON.stringify(A.get()));meta()}catch{window.strideIncident?.('storage');status('Lokale opslag vol of niet beschikbaar. Exporteer een back-up.');}}
   function use(d){const current=A.get();const safe=A.valid(d)?d:empty();A.switch({...safe,weights:safe.weights||[],notified:safe.notified||[],device:current.device||A.uid()},key());saveLocal();}
   function adopt(row){if(!A.valid(row.snapshot))throw Error('Cloudgegevens zijn ongeldig; lokale gegevens blijven behouden.');rev=Number(row.revision);known=true;base=encode(row.snapshot);remote=null;use(row.snapshot);meta();}
   function dataExists(d){return A.valid(d)&&(d.trainings.length||d.paces.rows.length||(d.weights||[]).length||(d.races||[]).length)}
@@ -86,13 +86,43 @@ window.createStrideAccount=function(A){
         }
         status('Gesynchroniseerd ✓');
       }
-    }catch(e){if(generation===epoch)status('Synchronisatie niet gelukt. Gegevens blijven lokaal; probeer opnieuw.')}
+    }catch(e){window.strideIncident?.('sync');if(generation===epoch)status('Synchronisatie niet gelukt. Gegevens blijven lokaal; probeer opnieuw.')}
     finally{if(generation===epoch)busy=false}
   }
   function changed(){if(!user)return;clearTimeout(timer);meta();if(!remote){status('Wijzigingen lokaal opgeslagen…');timer=setTimeout(()=>sync(),700)}}
   const msg=()=>dialog.querySelector('[data-auth-message]');
   function message(t){msg().textContent=t}
-  function show(m='login'){
+  dialog.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b||!user||busy||loading)return
+ const token=epoch,box=dialog.querySelector('#points23')
+ if(b.hasAttribute('data-merge23')&&remote){
+  try{
+   if(!base)throw Error('Geen gedeelde basis beschikbaar.')
+   const merged=strideMerge(JSON.parse(base),JSON.parse(json()),JSON.parse(encode(remote.snapshot)))
+   if(!A.valid(merged)||new Blob([JSON.stringify(merged)]).size>2097152)throw Error('Samenvoegen is niet mogelijk.')
+   if(!confirm('Onafhankelijke wijzigingen van beide apparaten samenvoegen?'))return
+   rev=Number(remote.revision);base=encode(remote.snapshot);known=true;remote=null;use(merged);show();await sync(true)
+  }catch(err){message(err.message)}
+ }
+ if(b.hasAttribute('data-restore23')){
+  box.textContent='Herstelpunten laden…'
+  const r=await client.rpc('stride_restore_points')
+  if(token!==epoch)return
+  box.textContent=r?.error?'Ophalen mislukt.':r?.data?.length?'Kies een opgeslagen versie.':'Nog geen herstelpunten.'
+  for(const p of r?.data||[]){
+   const btn=document.createElement('button');btn.type='button';btn.dataset.point23=p.revision;btn.textContent=new Date(p.saved_at).toLocaleString('nl-NL')+' · v'+p.revision;box.append(btn)
+  }
+ }
+ if(b.dataset.point23){
+  const r=await client.rpc('stride_restore_snapshot',{p_revision:Number(b.dataset.point23)})
+  if(token!==epoch||!dialog.open)return
+  if(remote||busy||dirty()||!known)return message('Synchroniseer eerst je huidige gegevens.')
+  if(!A.valid(r.data))return message('Deze versie is niet beschikbaar.')
+  if(confirm('Terug naar deze versie met '+r.data.trainings.length+' trainingen? Je huidige planning wordt vervangen.')){use(r.data);show();await sync(true)}
+ }
+})
+function show(m='login'){
+    dialog.querySelector('#points23').replaceChildren();
     mode=m;
     const signed=!!user&&!recovery;
     dialog.querySelector('[data-auth-title]').textContent=signed?'Mijn account':m==='register'?'Account maken':m==='reset'?'Wachtwoord vergeten':m==='password'?'Nieuw wachtwoord':'Inloggen bij STRIDE';

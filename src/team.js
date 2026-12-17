@@ -74,16 +74,16 @@ window.createStrideTeam = function createTeam(A) {
       const missing = A.remaining(schedule);
       const dialog = document.createElement('dialog');
       dialog.setAttribute('aria-labelledby','stride-new-schedule');
-      dialog.innerHTML = `<h2 id="stride-new-schedule">Nieuw schema van je trainer</h2>
+      dialog.innerHTML = `<h2 id="stride-new-schedule">${schedule.trainings?.some(t=>t.updateId)?'Gewijzigd schema':'Nieuw schema'} van je trainer</h2>
         <p><strong>${esc(schedule.title)}</strong></p>
-        <p>${missing ? missing+' nieuwe '+(missing === 1 ? 'training' : 'trainingen')+' voor jouw planning.' : 'Dit schema bevat geen nieuwe trainingen voor jouw variant.'}</p>
+        <p>${missing ? missing+' nieuwe of gewijzigde '+(missing === 1 ? 'training' : 'trainingen')+' voor jouw planning.' : 'Dit schema bevat geen nieuwe trainingen voor jouw variant.'}</p>
         <div class="row"><button type="button" class="primary" data-accept ${missing ? '' : 'disabled'}>Direct toevoegen aan planning</button>
         <button type="button" data-ignore>Negeren</button></div>`;
-      dialog.querySelector('[data-ignore]').onclick = () => dialog.close();
+      dialog.querySelector('[data-ignore]').onclick = () => {if(generation===session)void api.rpc('stride_mark_schedule_receipt',{p_schedule:schedule.id,p_status:'ignored'}).then(()=>{});dialog.close()};
       dialog.querySelector('[data-accept]').onclick = () => {
         if (generation !== session) return;
         if (A.remaining(schedule) && !A.addSchedule(schedule)) return;
-        dialog.close();
+        void api.rpc('stride_mark_schedule_receipt',{p_schedule:schedule.id,p_status:'accepted'}).then(()=>{});dialog.close();
         A.go('plan');
       };
       dialog.onclose = () => {
@@ -360,7 +360,7 @@ window.createStrideTeam = function createTeam(A) {
       ${favTab ? `<h2>${esc(coach.group_name || 'Favorieten')}</h2><p><strong>${members.length}</strong> favorieten · <strong>${evaluations.length}</strong> beschikbare evaluaties in de afgelopen ${period} dagen</p>` : ''}
       <div class="row between"><h2>Groepsoverzicht</h2>
       <label>Periode evaluaties<select id="stride-dashboard-period">${[7,28,90].map(n => `<option value="${n}" ${n===period?'selected':''}>Afgelopen ${n} dagen</option>`).join('')}</select></label></div>
-      <label>Zoek op naam<input type="search" id="stride-athlete-search" value="${esc(athleteQuery)}" placeholder="Voor- of achternaam"></label>
+      <details><summary>Atleten vergelijken · evaluaties in ${period} dagen</summary>${roster.filter(x=>(!favTab||favIds.has(x.athlete_id))&&athleteLogs.get(x.athlete_id)).map(x=>{const n=recent(x.athlete_id,'recent').length;return `<div class="bar23"><span>${esc(x.athlete_name)}</span><progress value="${n}" max="${Math.max(period,n)}"></progress>${n}</div>`}).join('')}</details><label>Zoek op naam<input type="search" id="stride-athlete-search" value="${esc(athleteQuery)}" placeholder="Voor- of achternaam"></label>
       <div id="stride-athlete-results">${athleteResults()}</div></div>`;
   }
 
@@ -429,7 +429,7 @@ window.createStrideTeam = function createTeam(A) {
       }).join('') + strength.map((item, i) => log.strength?.[i] ? `<li><strong>${esc(item?.name)}</strong> · ${esc(log.strength[i])}</li>` : '').join('');
       return `<details class="team-feedback" data-feedback-id="${esc(training.id)}">
         <summary>${esc(training.name)} · ${esc(date)}${training.start ? ' · '+esc(training.start) : ''} · ${esc(log.feeling)}</summary>
-        ${log.comment ? `<p class="team-notes">${esc(log.comment)}</p>` : ''}
+        <button data-reply23="${esc(training.id)}">Reageren</button>${log.comment ? `<p class="team-notes">${esc(log.comment)}</p>` : ''}
         ${run ? `<h3>Afstanden en tijden</h3><ul>${run}</ul>` : ''}
         ${lifting ? `<h3>Kracht</h3><ul>${lifting}</ul>` : ''}
         ${!run && !lifting && !log.comment ? '<p>De atleet heeft het trainingsgevoel ingevuld.</p>' : ''}
@@ -451,7 +451,7 @@ window.createStrideTeam = function createTeam(A) {
         const total = visible.length;
         const missing = coach ? 0 : A.remaining(schedule);
         return `<li class="row between"><div><strong>${esc(schedule.title)}</strong><small>${total} ${total===1?'training':'trainingen'}${esc(span)}</small></div>
-          ${coach ? '' : missing ? `<button class="primary" data-team-import="${esc(schedule.id)}">${missing === total ? 'Zet in mijn planning' : 'Voeg ontbrekende trainingen toe'}</button>` : total ? '<span class="tag">Staat in je planning</span>' : '<span class="tag">Geen trainingen in deze variant</span>'}</li>`;
+          ${coach ? `<button data-receipt23="${esc(schedule.id)}">Ontvangst</button><button data-edit23="${esc(schedule.id)}">Wijzigen</button>` : missing ? `<button class="primary" data-team-import="${esc(schedule.id)}">${missing === total ? 'Zet in mijn planning' : 'Voeg ontbrekende trainingen toe'}</button>` : total ? '<span class="tag">Staat in je planning</span>' : '<span class="tag">Geen trainingen in deze variant</span>'}</li>`;
       }).join('')}</ul>` : pending ? '' : `<p>${coach ? 'Je hebt nog geen schema gepubliceerd.' : connected ? 'Je trainer heeft nog geen schema gepubliceerd.' : 'Koppel je trainer om gedeelde schema’s te zien.'}</p>
         ${!coach && !connected ? '<button data-team-action="link">Naar Mijn trainer</button>' : ''}`}
     </div>`;
@@ -538,7 +538,7 @@ window.createStrideTeam = function createTeam(A) {
       notice = success;
       update?.();
       return true;
-    } catch (failure) {
+    } catch (failure) {window.strideIncident?.('team');
       if (id === session) {
         const reasons = ['Deze koppelcode is ongeldig.', 'Verbreek eerst je bestaande koppeling.', 'Dit account is ingesteld voor een trainer.', 'Dit atletenaccount is al gekoppeld aan een trainer.', 'Je trainersrol heeft gekoppelde atleten of gepubliceerde schema’s.'];
         error = reasons.includes(failure.message) ? failure.message : 'Wijziging niet opgeslagen. Probeer opnieuw.';
@@ -557,11 +557,14 @@ window.createStrideTeam = function createTeam(A) {
 
   async function publish(title, trainings) {
     if (!coach || writing) return 'Je trainersaccount is nog niet klaar om te publiceren.';
-    const signature = JSON.stringify([title, trainings]);
+    const choice=document.querySelector('#target23')?.value||'all';
+    const targets=choice==='all'?null:choice==='fav'?[...favIds]:[...document.querySelectorAll('[data-choose23]:checked')].map(x=>x.value)
+    if(targets&&!targets.length)return 'Kies minimaal één atleet.';
+    const signature = JSON.stringify([title, trainings,targets]);
     if (publication?.signature !== signature) publication = {signature,id:A.uid()};
     const id = publication.id, db = api;
     const done = await write(async () => {
-      const result = await db.from('stride_coach_schedules').insert({id,title,trainings});
+      const result = await db.from('stride_coach_schedules').insert({id,title,trainings,target_athletes:targets});
       if (result.error?.code !== '23505') return result;
       const previous = await db.from('stride_coach_schedules').select('id').eq('id',id).maybeSingle();
       return previous.data?.id === id ? previous : result;
@@ -784,5 +787,46 @@ window.createStrideTeam = function createTeam(A) {
   },20000);
   window.addEventListener('online', () => void refresh());
   window.addEventListener('focus', () => {if (['team','scheduleImport','race'].includes(A.tab())) void refresh();});
-  return {accountChanged,draw,onTab,publish,isCoach:() => !!coach};
+  function audience(){return `<label>Ontvangers<select id="target23"><option value="all">Alle gekoppelde atleten</option><option value="fav">Alleen favorieten</option><option value="some">Zelf selecteren</option></select></label><div id="choose23" hidden></div>`}
+  document.addEventListener('change',async e=>{
+    if(e.target.id!=='target23')return
+    const box=document.querySelector('#choose23');box.hidden=e.target.value!=='some'
+    if(box.hidden)return
+    box.textContent='Atleten ophalen…'
+    const result=await api.rpc('stride_team_roster')
+    box.innerHTML=result?.data?.map(x=>`<label><input type="checkbox" data-choose23 value="${esc(x.athlete_id)}"> ${esc(x.athlete_name)}</label>`).join('')||'Geen atleten beschikbaar.'
+  })
+  document.addEventListener('click',async e=>{
+    const button=e.target.closest('[data-receipt23],[data-edit23],[data-reply23]')
+    if(!button||!coach)return
+    const token=session
+    if(button.dataset.reply23){
+      const message=prompt('Reactie voor deze atleet (vervangt je vorige reactie)')?.trim()
+      if(!message)return
+      if(message.length>1200)return alert('Gebruik maximaal 1200 tekens.')
+      return write(()=>api.rpc('stride_actions23',{op:'reply',payload:{athlete:selected,training:button.dataset.reply23,message}}),'Reactie opgeslagen in het logboek van de atleet.')
+    }
+    const s=schedules.find(x=>x.id===(button.dataset.receipt23||button.dataset.edit23))
+    if(!s)return
+    const d=document.createElement('dialog')
+    d.innerHTML='<form method="dialog"><button>Sluiten</button></form>'
+    d.onclose=()=>d.remove(); document.body.append(d);d.showModal()
+    if(button.dataset.receipt23){
+      const r=await api.rpc('stride_schedule_receipts',{p_schedule:s.id})
+      if(token!==session)return d.close()
+      const labels={accepted:'Toegevoegd',ignored:'Genegeerd',unseen:'Nog niet gezien',viewed:'Bekeken'}
+      d.insertAdjacentHTML('beforeend','<h2>Ontvangst per atleet</h2>'+ (r.data?.map(x=>`<p>${esc(x.name)} · ${esc(labels[x.status])}</p>`).join('')||(r.error?'Ophalen mislukt':'Geen ontvangers')))
+    }else{
+      d.insertAdjacentHTML('beforeend',`<h2>Schema wijzigen</h2><form id="edit23"><label>Training<select name="idx">${s.trainings.map((t,i)=>`<option value="${i}">${esc(t.date)} · ${esc(t.name)}</option>`).join('')}</select></label><label>Naam<input name="title" maxlength="100" required></label><label>Datum<input name="day" type="date" required></label><label>Starttijd<input name="time" type="time" required></label><label>Instructies<textarea name="instructions" maxlength="4000"></textarea></label><p>Atleten kiezen zelf of ze de wijziging overnemen. Resultaten blijven bewaard.</p><button class="primary">Wijziging publiceren</button></form>`)
+      const form=d.querySelector('#edit23'),f=form.elements
+      const fill=()=>{const t=s.trainings[f.idx.value];f.title.value=t.name;f.day.value=t.date;f.time.value=t.start||'';f.instructions.value=t.notes||''}
+      f.idx.onchange=fill;fill()
+      form.onsubmit=async ev=>{ev.preventDefault();if(token!==session)return d.close()
+        const payload={id:s.id,index:+f.idx.value,before:s.trainings[f.idx.value],name:f.title.value.trim(),date:f.day.value,start:f.time.value,notes:f.instructions.value}
+        if(await write(()=>api.rpc('stride_actions23',{op:'edit',payload}),'Schema bijgewerkt.'))d.close()
+        else alert('Opslaan mislukt. Ververs en probeer opnieuw.')
+      }
+    }
+  })
+  return {audience,accountChanged,draw,onTab,publish,isCoach:() => !!coach};
 };
