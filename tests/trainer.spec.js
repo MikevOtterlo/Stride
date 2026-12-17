@@ -695,3 +695,25 @@ test('herstel na bevestiging en afgeschermde trainerreactie in logboek',async({p
  await expect(page.locator('.reply23 script')).toHaveCount(0)
 })
 
+
+test('compact houdt de vier sprintonderdelen gescheiden en onthoudt de keuze',async({page})=>{
+ const labels=['Sprintheuvel stijl','Sprintheuvel','Bocht','Recht']
+ await page.addInitScript(labels=>{
+ const sets=[20,40,50,60,60,60].map((distance,i)=>({distance,reps:i===0||i>3?3:1,label:labels[[0,1,1,1,2,3][i]],pace:i?'80%':''}))
+ localStorage.setItem('stride-two-v1',JSON.stringify({paces:{rows:[],cols:[]},trainings:[{id:'runs',date:'2027-01-05',start:'17:00',duration:60,name:'Sprint',type:'Baan',sets}],weights:[],notified:[]}))
+ },labels)
+ await setup(page,()=>({data:null}),null)
+ await page.locator('[data-training-view=compact]').click()
+ const rows=page.locator('.stride-run-row')
+ await expect(rows).toHaveCount(4)
+ for(let i=0;i<4;i++)await expect(rows.nth(i)).toContainText(labels[i])
+ await expect(rows.nth(1)).toContainText('40–50–60 m')
+ for(const width of [320,390,768,1440]){
+ await page.setViewportSize({width,height:820})
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+ }
+ await page.reload()
+ await expect(rows).toHaveCount(4)
+ await page.locator('[data-training-view=detailed]').click()
+ await expect(rows).toHaveCount(0)
+})
